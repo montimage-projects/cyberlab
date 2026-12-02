@@ -1,0 +1,29 @@
+{
+  "max_frames": 10000,
+  "traces": {
+    "scan.pcap": [
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0", "min": 26, "claim": "scanner SYNs to addresses in the lab subnet"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0", "relation": "tcp.seq_raw == ip.dst", "min": 26, "claim": "Mirai scanner.c: the SYN sequence number equals the destination address"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport == 23", "min": 22, "claim": "most scanner SYNs go to TCP/23"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport == 2323", "min": 2, "max": 4, "claim": "about one in ten scanner SYNs goes to TCP/2323"},
+      {"filter": "arp.opcode == 1", "window": 1, "min": 20, "claim": "scanning unheld addresses produces a burst of ARP requests"},
+      {"filter": "arp", "min": 1, "endpoints": 2, "claim": "ARP traffic is visible on the lab network"}
+    ],
+    "bruteforce.pcap": [
+      {"filter": "tcp.port == 23 && tcp.len > 0", "min": 10, "endpoints": 2, "claim": "telnet login exchange in both directions"},
+      {"filter": "tcp.payload contains \"password\"", "min": 1, "claim": "the first public-table password guess is sent"},
+      {"filter": "tcp.payload contains \"12345\"", "min": 1, "claim": "a second public-table password guess is sent"},
+      {"filter": "tcp.payload contains \"Login incorrect\"", "min": 2, "claim": "failed logins precede the successful one"},
+      {"filter": "tcp.payload contains \"admin\"", "min": 2, "claim": "the successful admin/admin table entry is tried"},
+      {"filter": "tcp.payload contains \"Welcome to Alpine!\"", "after": "tcp.payload contains \"Login incorrect\"", "min": 1, "claim": "a successful login follows the failed attempts"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0", "distinct": "tcp.dstport", "max": 1, "claim": "brute force uses telnet connections, not a port scan"}
+    ],
+    "benign.pcap": [
+      {"filter": "tcp.port == 23 && tcp.len > 0", "min": 4, "endpoints": 2, "claim": "ordinary telnet logins in both directions"},
+      {"filter": "tcp.payload contains \"admin\"", "min": 2, "claim": "ordinary admin logins"},
+      {"filter": "tcp.payload contains \"Login incorrect\"", "max": 0, "claim": "no failed login"},
+      {"filter": "arp.opcode == 1", "min": 1, "claim": "ordinary ARP resolution for the victim"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0", "distinct": "tcp.dstport", "max": 1, "claim": "no scan port variety"}
+    ]
+  }
+}

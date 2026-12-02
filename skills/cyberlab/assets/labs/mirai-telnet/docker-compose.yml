@@ -1,0 +1,38 @@
+# summary: safe wire-behaviour reimplementation of the public Mirai scanner and telnet brute-forcer, against a BusyBox telnet victim
+# Run: cyberlab run <lab> scan ; cyberlab run <lab> bruteforce ; cyberlab run <lab> benign
+# The scan targets only this lab's TEST-NET subnet. Set CYBERLAB_PROJECT_SUFFIX=issue38-mirai-telnet for parallel test runs.
+name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-mirai-telnet}
+networks:
+  lab:
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam:
+      config:
+        - subnet: ${CYBERLAB_SUBNET:-198.51.100.224/27}
+services:
+  victim:
+    build: ./victim-image
+    networks:
+      lab:
+        ipv4_address: ${CYBERLAB_VICTIM_IP:-198.51.100.225}
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-scan}.pcap arp or tcp port 23 or tcp port 2323
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-scan}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    image: python:3.12-slim
+    cap_add: [NET_RAW]
+    networks:
+      lab:
+        ipv4_address: ${CYBERLAB_GENERATOR_IP:-198.51.100.226}
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      SCAN_SUBNET: ${CYBERLAB_SUBNET:-198.51.100.224/27}
+      VICTIM_IP: ${CYBERLAB_VICTIM_IP:-198.51.100.225}
+      GENERATOR_IP: ${CYBERLAB_GENERATOR_IP:-198.51.100.226}
+    volumes: ["./mirai_reimpl.py:/lab/mirai_reimpl.py:ro"]
+    command: python /lab/mirai_reimpl.py victim ${MODE:-scan}
