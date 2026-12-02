@@ -25,6 +25,7 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | Template | Modes | Pattern it shows |
 |---|---|---|
 | `arp-mitm` | attack, benign | userspace ARP-poisoning relay between two hosts; no kernel forwarding |
+| `rtp-video-injection` | attack, benign | pinned RTSP/RTP camera stand-in streaming a generated test pattern; userspace ARP-poisoning relay injects same-SSRC RTP packets with a sequence discontinuity |
 | `ftp-bruteforce` | attack, benign | victim **built** from a pinned base (`victim-image/`); stdlib client on `python:3.12-slim` |
 | `h2c-rapid-reset` | attack, benign | generator image **built** from `./generator-image` when a library is needed; cleartext h2c |
 | `http-payloads` | attack, benign | attack strings from `payloads/<mode>.jsonl`; the victim executes nothing |
