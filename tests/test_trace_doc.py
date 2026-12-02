@@ -418,6 +418,22 @@ class Standards(unittest.TestCase):
         self.assertEqual(len(w), 1)
         self.assertIn("no `- Standards:` line in mission.md", w[0])
 
+    def test_empty_line_warns(self):
+        for value in ("", "  ", "ASSUMED:"):
+            w = [w for w in self.warnings(self.brief(Standards=value), self.mech()) if "Standards" in w]
+            self.assertEqual(len(w), 1, value)
+            self.assertIn("an empty `- Standards:` line in mission.md", w[0])
+
+    def test_comma_separated_ids_are_all_kept(self):
+        s = trace_doc.parse_standards("CWE-89, CWE-22 Path Traversal (by description); CAPEC-66 SQL Injection")
+        self.assertEqual([(e["id"], e["note"]) for e in s["items"]],
+                         [("CWE-89", ""), ("CWE-22", "Path Traversal (by description)"), ("CAPEC-66", "SQL Injection")])
+        self.assertEqual(s["other"], [])
+
+    def test_id_in_parentheses_is_where_the_entry_comes_from(self):
+        s = trace_doc.parse_standards("CWE-400 Uncontrolled Resource Consumption (NVD weakness of CVE-2023-44487)")
+        self.assertEqual([e["id"] for e in s["items"]], ["CWE-400"])
+
     def test_entry_the_references_do_not_cite_warns(self):
         refs = self.REFS.replace("https://capec.mitre.org/data/definitions/125.html", "https://example.org/flood")
         w = [w for w in self.warnings(self.brief(Standards=self.LINE), self.mech(refs)) if "does not cite" in w]

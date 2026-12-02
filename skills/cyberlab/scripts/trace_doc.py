@@ -72,6 +72,16 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
+def read_lines(path):
+    with open(path, errors="replace") as f:
+        return f.readlines()
+
+
+def load_json(path):
+    with open(path) as f:
+        return json.load(f)
+
+
 def die(msg):
     print(f"Error: {msg}", file=sys.stderr)
     sys.exit(1)
@@ -113,7 +123,7 @@ def dockerfile_froms(lab):
             if not n.startswith("Dockerfile"):
                 continue
             stages = set()
-            for line in open(os.path.join(root, n), errors="replace"):
+            for line in read_lines(os.path.join(root, n)):
                 m = re.match(r"\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", line, re.I)
                 if m:
                     ref = m.group(1)
@@ -249,7 +259,7 @@ def read_mission(lab):
     if not os.path.isfile(p):
         return m
     in_log = False
-    for line in open(p, errors="replace"):
+    for line in read_lines(p):
         line = line.rstrip("\n")
         if line.startswith("# Mission:"):
             m["goal"] = line.split(":", 1)[1].strip()
@@ -449,6 +459,23 @@ def std_entry(raw):
     return None
 
 
+def std_split(text):
+    """The `;`-separated items of a Standards: value. An item naming two IDs outside parentheses
+    ('CWE-89, CWE-22 Path Traversal') is cut before each of them, so no ID is dropped; an ID inside
+    parentheses ('(NVD weakness of CVE-2023-44487)') says where the entry comes from and stays."""
+    out = []
+    for part in text.split(";"):
+        depth, masked = 0, []
+        for ch in part:
+            depth += ch == "("
+            masked.append(ch if depth == 0 else " ")
+            depth -= ch == ")" and depth > 0
+        starts = [m.start() for m in STD_ID.finditer("".join(masked))]
+        cuts = [0] + starts[1:] + [len(part)]
+        out += [part[a:b] for a, b in zip(cuts, cuts[1:])]
+    return out
+
+
 def parse_standards(text):
     """The brief's `Standards:` value: `<ID> <official name> (<where it comes from>)` items separated by
     `;`, an item marked `(not checked)` when its source could not be opened, or `none — <why>`.
@@ -460,8 +487,8 @@ def parse_standards(text):
         out["none"] = m.group(1).strip() or "none stated"
         return out
     seen = set()
-    for part in re.split(r";", text):
-        part = re.sub(r"^ASSUMED:\s*", "", part.strip())
+    for part in std_split(text):
+        part = re.sub(r"^ASSUMED:\s*", "", part.strip()).strip(" ,")
         if not part:
             continue
         found = STD_ID.search(part)
@@ -1049,7 +1076,7 @@ def render(lab, trace, mission, expect, verify, now, lab_name="", mech=None, row
     prov = {}
     if os.path.isfile(prov_path):
         try:
-            prov = json.load(open(prov_path))
+            prov = load_json(prov_path)
         except json.JSONDecodeError:
             prov = {}
     info = capinfo(path)
@@ -1299,7 +1326,8 @@ def render(lab, trace, mission, expect, verify, now, lab_name="", mech=None, row
             L.append("")
     log = os.path.join(lab, "out", name + ".generator.log")
     if os.path.isfile(log):
-        tail = open(log, errors="replace").read().splitlines()[-LOG_TAIL:]
+        with open(log, errors="replace") as f:
+            tail = f.read().splitlines()[-LOG_TAIL:]
         if tail:
             L.append(f"Generator output (last {len(tail)} lines of [`{name}.generator.log`]({name}.generator.log)):")
             L.append("")
@@ -1341,9 +1369,10 @@ def doc_warnings(lab, trace, mission, mech, verify, who=None):
     w = []
     if trace not in mission["traces"]:
         w.append("no `- Traces: " + trace + " — …` line in mission.md (the document has no description)")
-    if (mission.get("goal") or mission.get("fields")) and "Standards" not in mission.get("fields", {}):
-        w.append("no `- Standards:` line in mission.md (the attack's CVE, CWE, CAPEC and ATT&CK IDs, "
-                 "or `none — <why>`: references/standards.md)")
+    std_line = mission.get("fields", {}).get("Standards")
+    if (mission.get("goal") or mission.get("fields")) and not re.sub(r"^ASSUMED:\s*", "", (std_line or "").strip()):
+        w.append(("no" if std_line is None else "an empty") + " `- Standards:` line in mission.md (the attack's "
+                 "CVE, CWE, CAPEC and ATT&CK IDs, or `none — <why>`: references/standards.md)")
     if not mech.get("found"):
         w.append("no mechanism.md in the lab (the document has no Mechanism section)")
     else:
@@ -1379,7 +1408,7 @@ def doc_warnings(lab, trace, mission, mech, verify, who=None):
         w.append("verification FAIL")
     prov_path = os.path.join(lab, "out", trace[:-5] + ".provenance.json")
     try:
-        prov = json.load(open(prov_path))
+        prov = load_json(prov_path)
     except (OSError, json.JSONDecodeError):
         prov = None
     if prov is None:
@@ -1409,11 +1438,11 @@ def cmd_doc(a):
     mission = read_mission(a.lab)
     mech = read_mechanism(a.lab)
     try:
-        expect = json.load(open(os.path.join(a.lab, "expect.json")))
+        expect = load_json(os.path.join(a.lab, "expect.json"))
     except (OSError, json.JSONDecodeError):
         expect = {}
     try:
-        verify = json.load(open(os.path.join(out_dir, "verify.json")))
+        verify = load_json(os.path.join(out_dir, "verify.json"))
     except (OSError, json.JSONDecodeError):
         verify = {}
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1425,7 +1454,7 @@ def cmd_doc(a):
             rc = 1
             continue
         try:
-            prov = json.load(open(os.path.join(out_dir, t[:-5] + ".provenance.json")))
+            prov = load_json(os.path.join(out_dir, t[:-5] + ".provenance.json"))
         except (OSError, json.JSONDecodeError):
             prov = {}
         rows = frame_rows(path)
