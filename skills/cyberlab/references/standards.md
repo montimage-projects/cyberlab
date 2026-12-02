@@ -82,6 +82,7 @@ Take what the lab sends from the sources, not from memory:
 | ATT&CK technique page: *Procedure Examples* and *Detection Strategies* | realistic parameters (the tools and lists real actors use, rates, targets) and what a detector watches, which becomes an expectation |
 | CWE entry | what the victim must lack for the attack to show (e.g. CWE-307: no lockout after failed logins), so the victim's configuration keeps that weakness |
 
+- When the mission or its method names a tool (SFuzz, Saddam, ettercap, hping3, …), list the tool's plausible modes before choosing traces: the transports, ports, payload generators and variants its public source or documentation describes. Take the list only from that public source or documentation — never an evaluation capture, never memory — and give each plausible mode a trace, or record it as not traced with the reason.
 - Where the lab departs from the documented method (cleartext instead of TLS, fewer attempts, a payload stripped to its marker by `references/safety.md`), say so on the `Method:` line and in `mechanism.md`.
 - An expectation that proves a claim taken from the method names its source in `"claim"`: `"claim": "CAPEC-49: one password guess after another for one account"`.
 - The method never justifies a working exploit: keep the bytes a detector needs (`references/safety.md`).
