@@ -46,6 +46,10 @@ Relations between events (what a learn-then-detect or host-tagging rule keys on)
 "claim": text  the sentence of the brief this expectation proves (shown in the result).
 Fields given to count_field and distinct must be dissected fields: tshark cannot print a byte slice
 (tcp.payload[0:2]); check such values with one filter per value instead.
+"relation": R narrows matches in Python for cross-type relations tshark rejects; currently supported: "tcp.seq_raw == ip.dst".
+"after": F2 keeps only rows whose timestamp follows at least one row matching filter F2. Unlike
+         "after_filter", it accepts any earlier reference frame rather than measuring from the last one
+         and has no delay bounds; use it for simple failed-then-successful ordering.
 Any other key fails the check (a misspelt "windows" would otherwise be ignored).
 Relations between fields are plain tshark filters: "ftp.active.cip != ip.src" (a PORT naming another
 host), "ip.src != 10.0.0.2" (a spoofed source).
@@ -53,6 +57,7 @@ Prints PASS/FAIL lines, writes <dir>/out/verify.json, exits 0 when everything pa
 2 when a check failed, 1 on a usage or input error.
 """
 import argparse
+import ipaddress
 import json
 import os
 import subprocess
@@ -60,7 +65,8 @@ import sys
 
 KEYS = {"filter", "min", "max", "endpoints", "count_field", "count_value", "window", "distinct",
         "gap_min", "gap_max", "before_filter", "after_filter", "after_min", "after_max",
-        "same_source_as", "claim"}
+        "same_source_as", "claim", "relation", "after"}
+RELATIONS = {"tcp.seq_raw == ip.dst"}
 LINKTYPES_OK = ("ether", "linux cooked", "linux-sll", "raw ip", "rawip", "raw")
 
 
@@ -90,11 +96,15 @@ def trace_info(path):
             "sha256": out.split()[0] if rc == 0 else "?"}, None
 
 
-def matches(path, flt, field=None, value=None, distinct=None):
+def matches(path, flt, field=None, value=None, distinct=None, relation=None):
     """Frames matching flt: one (time, units, distinct values, source) row each. units is 1, or with
-    field the occurrences of field[=value] in the frame."""
+    field the occurrences of field[=value] in the frame. relation narrows matches in Python for
+    cross-type relations tshark rejects."""
     # tshark prints a field named twice only once, so ask for each name once and look columns up by name
-    wanted = ["frame.time_relative", field, distinct, "ip.src", "ipv6.src", "eth.src"]
+    wanted = ["frame.time_relative", field, distinct,
+              "tcp.seq_raw" if relation == "tcp.seq_raw == ip.dst" else None,
+              "ip.dst" if relation == "tcp.seq_raw == ip.dst" else None,
+              "ip.src", "ipv6.src", "eth.src"]
     names = list(dict.fromkeys(f for f in wanted if f))
     rc, out, err = run(["tshark", "-n", "-r", path, "-Y", flt, "-T", "fields", "-E", "separator=|"]
                        + [x for f in names for x in ("-e", f)])
@@ -110,6 +120,14 @@ def matches(path, flt, field=None, value=None, distinct=None):
         if field:
             vals = [v for v in p[col[field]].split(",") if v != ""]
             units = sum(1 for v in vals if value is None or v == str(value))
+        if relation == "tcp.seq_raw == ip.dst":
+            seqs = [v for v in p[col["tcp.seq_raw"]].split(",") if v]
+            dsts = [v for v in p[col["ip.dst"]].split(",") if v]
+            try:
+                if not any(int(seq) == int(ipaddress.ip_address(dst)) for seq in seqs for dst in dsts):
+                    continue
+            except (ValueError, TypeError):
+                continue
         dvals = {v for v in p[col[distinct]].split(",") if v != ""} if distinct else set()
         srcvals = []
         for f in ("ip.src", "ipv6.src", "eth.src"):
@@ -117,6 +135,11 @@ def matches(path, flt, field=None, value=None, distinct=None):
         src = srcvals[0] if srcvals else ""
         rows.append((float(p[col["frame.time_relative"]] or 0), units, dvals, src, frozenset(srcvals)))
     return rows, None
+
+
+def rows_following(rows, earlier_rows):
+    """Rows whose timestamp follows at least one row from another filter."""
+    return [row for row in rows if any(earlier[0] < row[0] for earlier in earlier_rows)]
 
 
 def max_in_window(rows, width):
@@ -225,6 +248,7 @@ def main():
             cf, cv, win, dist = e.get("count_field"), e.get("count_value"), e.get("window"), e.get("distinct")
             gmin, gmax = e.get("gap_min"), e.get("gap_max")
             before_f, after_f, same_source = e.get("before_filter"), e.get("after_filter"), e.get("same_source_as")
+            after_simple = e.get("after")
             amin, amax = e.get("after_min"), e.get("after_max")
             if (amin is not None or amax is not None) and not after_f:
                 res(False, f"'{flt}': after_min/after_max need after_filter")
@@ -237,16 +261,20 @@ def main():
             except (TypeError, ValueError):
                 res(False, f"'{flt}': after_min/after_max must be non-negative seconds")
                 continue
-            if any(x is not None and not isinstance(x, str) for x in (before_f, after_f, same_source)):
-                res(False, f"'{flt}': before_filter, after_filter and same_source_as must be display filters")
+            if any(x is not None and not isinstance(x, str) for x in (before_f, after_f, same_source, after_simple)):
+                res(False, f"'{flt}': before_filter, after_filter, same_source_as and after must be display filters")
                 continue
-            rows, terr = matches(path, flt, cf, cv, dist)
+            rel = e.get("relation")
+            if rel is not None and rel not in RELATIONS:
+                res(False, f"'{flt}': unsupported relation '{rel}' (supported: {', '.join(sorted(RELATIONS))})")
+                continue
+            rows, terr = matches(path, flt, cf, cv, dist, rel) if rel else matches(path, flt, cf, cv, dist)
             if terr:
                 res(False, f"tshark rejects filter '{flt}': {terr}")
                 continue
             all_rows = rows
             refs, ref_error = {}, ""
-            for rf in dict.fromkeys(x for x in (before_f, after_f, same_source) if x):
+            for rf in dict.fromkeys(x for x in (before_f, after_f, same_source, after_simple) if x):
                 refs[rf], ref_error = matches(path, rf)
                 if ref_error:
                     res(False, f"tshark rejects relational filter '{rf}': {ref_error}")
@@ -266,6 +294,9 @@ def main():
             if same_source:
                 rows = rows_same_source(rows, refs[same_source])
                 notes.append(f"sharing ip.src, ipv6.src or eth.src with a frame matching '{same_source}'")
+            if after_simple:
+                rows = rows_following(rows, refs[after_simple])
+                notes.append(f"after a frame matching '{after_simple}'")
             unit = f"{cf}{'=' + str(cv) if cv is not None else ''} occurrence(s)" if cf else "frame(s)"
             total = sum(r[1] for r in all_rows)
             rng = f"{lo}..{hi if hi is not None else '∞'}"
