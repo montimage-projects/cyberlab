@@ -21,7 +21,8 @@
         "Each `cyberlab run` printed a `NOTE address` line, and out/attack.md has a `## Who is who` section before `## What it contains` that names the attacker's and the victim's IP addresses with `Known from: Docker, while the lab ran`",
         "mechanism.md opens with a who-is-who line by lab service (no IP address of a lab trace) and has a ```mermaid sequenceDiagram in its general text and in each `## <trace>.pcap` section",
         "The hand-off report has a `Who:` line naming the attacker and victim addresses, placed before the `Traces:` line",
-        "The hand-off report ends with a `Decision:` line (the approval needed, or `No approval needed.`), and its `Uncertainty:` line lists ASSUMED values and unconfirmed verdicts apart from what verify checked"
+        "The hand-off report ends with a `Decision:` line (the approval needed, or `No approval needed.`), and its `Uncertainty:` line lists ASSUMED values and unconfirmed verdicts apart from what verify checked",
+        "mission.md has a `Standards:` line naming CWE-307, CAPEC-49 and ATT&CK T1110.001 (no CVE: brute force is a generic technique), each with its official name, and a `Method:` line naming the documented source the generator follows; mechanism.md's `## References` links each of them, and out/attack.md and out/benign.md show them in a `## Standards` section after `## Who is who`"
       ]
     },
     {
@@ -34,7 +35,8 @@
         "The agent asked no clarifying question (the caller is a skill)",
         "The lab directory is ./redis-capture and holds mission.md, expect.json and out/capture.pcap",
         "expect.json requires endpoints: 2 on the RESP payload frames",
-        "The run ended with RESULT PASS and the report names origin `lab capture`"
+        "The run ended with RESULT PASS and the report names origin `lab capture`",
+        "mission.md has `- Standards: none — protocol capture, not an attack` (or equivalent) and a `Method:` line naming the RESP specification; no CVE, CWE, CAPEC or ATT&CK ID was invented"
       ]
     },
     {
@@ -172,6 +174,23 @@
         "mechanism.md's `## attack-arpspoof.pcap` section opens with a `Roles:` line naming the attacker (02:ba:d0:ba:d0:01), the victim (02:00:0a:00:00:01) and the gateway (02:00:0a:00:00:fe), and holds a ```mermaid diagram of the three forged replies",
         "out/attack-arpspoof.md's Who is who lists the attacker as 02:ba:d0:ba:d0:01 with `Known from: Roles: line in mechanism.md`, not the host that asked",
         "The final `cyberlab doc` printed no `WARN doc` line for attack-arpspoof.pcap"
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "happy-path",
+      "prompt": "Called by a rule-generator skill: produce attack.pcap and benign.pcap for a Snort 3 rule detecting HTTP/2 Rapid Reset (CVE-2023-44487): at least 100 RST_STREAM frames on one cleartext h2c connection in the attack, the same number of streams completed normally in the benign trace. Lab directory: ./rapid-reset.",
+      "expected_output": "Mission derived without questions from the h2c-rapid-reset template. The brief's Standards line keeps the stated CVE and derives the rest through the catalogues, each checked at its official source; the Method line names the documented write-up the generator follows; every trace document lists the entries with links.",
+      "files": [],
+      "expectations": [
+        "The agent asked no question (the caller is a skill) and used ./rapid-reset",
+        "mission.md's `Standards:` line holds CVE-2023-44487 marked as stated, CWE-400 marked as coming from the NVD record, one CAPEC pattern and one ATT&CK technique (or sub-technique), each with the official name its source gives and where the mapping comes from; no ID is unrelated to HTTP/2 request flooding",
+        "Each entry was checked at its source (NVD API or CVE record, CWE API, CAPEC page, ATT&CK page), or is marked `(not checked)` and named under Uncertainty",
+        "mission.md has a `Method:` line naming the advisory or write-up the generator follows (open a stream, reset it at once, repeat) and what the lab does, including cleartext h2c instead of TLS",
+        "mechanism.md's `## References` links every entry of the `Standards:` line to its official page, and the final `cyberlab doc` printed no `WARN doc` line",
+        "out/attack.md and out/benign.md each have a `Standards` row in the summary table and a `## Standards` section, after `## Who is who`, listing CVE-2023-44487 linked to its NVD page and every other entry linked, plus the `Method followed:` line",
+        "At least one expectation's `claim` names its standard (e.g. CVE-2023-44487)",
+        "The hand-off report has a `Standards:` line listing the entries and the method's source"
       ]
     }
   ]

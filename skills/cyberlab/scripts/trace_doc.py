@@ -13,6 +13,7 @@ Usage:
   trace_doc.py doc --lab <dir> [--trace <name.pcap>]... [--version <cyberlab version>]
       Writes <dir>/out/<name>.md for each trace (default: every out/*.pcap): who is who (the
       attacker or client, the victim or server and every other address, with Mermaid diagrams),
+      the standards (the brief's CVE, CWE, CAPEC and ATT&CK entries, linked, and its method),
       what the trace contains, how the attack (or protocol) works, how it was generated, what was
       checked, and how to reproduce it. Built from mission.md, mechanism.md,
       expect.json, out/verify.json, out/<name>.provenance.json and tshark summaries of the trace.
@@ -279,7 +280,9 @@ def read_mechanism(lab):
         return m
     m["found"] = True
     cur, key, fence, block = m["body"], "", None, None
-    for line in open(p, errors="replace"):
+    with open(p, errors="replace") as fh:
+        lines = fh.readlines()
+    for line in lines:
         line = line.rstrip("\n")
         f = re.match(r"\s*(`{3,}|~{3,})\s*(\S*)", line)
         if fence:
@@ -418,6 +421,123 @@ def trace_summaries(path):
     if rc == 0:
         out["packets"] = "\n".join(l if len(l) <= LINE_MAX else l[:LINE_MAX] + " …" for l in so.rstrip().splitlines())
     return out
+
+
+# --------------------------------------------------------------------------- standards
+
+# Catalogue IDs the brief's `Standards:` line may hold, with the official page each one links to.
+STANDARDS = (
+    ("CVE", r"CVE-\d{4}-\d{4,}", "Vulnerability (CVE)", lambda i: f"https://nvd.nist.gov/vuln/detail/{i}"),
+    ("CWE", r"CWE-\d+", "Weakness (CWE)", lambda i: f"https://cwe.mitre.org/data/definitions/{i[4:]}.html"),
+    ("CAPEC", r"CAPEC-\d+", "Attack pattern (CAPEC)", lambda i: f"https://capec.mitre.org/data/definitions/{i[6:]}.html"),
+    ("TA", r"TA\d{4}", "ATT&CK tactic", lambda i: f"https://attack.mitre.org/tactics/{i}/"),
+    ("T", r"T\d{4}(?:\.\d{3})?", "ATT&CK technique", lambda i: f"https://attack.mitre.org/techniques/{i.replace('.', '/')}/"),
+    ("M", r"M\d{4}", "ATT&CK mitigation", lambda i: f"https://attack.mitre.org/mitigations/{i}/"),
+    ("RFC", r"RFC ?\d{1,5}", "Specification (RFC)", lambda i: f"https://www.rfc-editor.org/rfc/rfc{i[4:]}"),
+)
+STD_ID = re.compile(r"(?<![\w-])(" + "|".join(p for _, p, _, _ in STANDARDS) + r")(?![\w-]|\.\d)", re.I)
+
+
+def std_entry(raw):
+    """'cwe-307' -> {"id": "CWE-307", "kind": "Weakness (CWE)", "url": ...}; 'RFC9113' -> 'RFC 9113'."""
+    sid = raw.upper().replace(" ", "")
+    if sid.startswith("RFC"):
+        sid = "RFC " + sid[3:]
+    for _, pat, kind, url in STANDARDS:
+        if re.fullmatch(pat, sid):
+            return {"id": sid, "kind": kind, "url": url(sid)}
+    return None
+
+
+def parse_standards(text):
+    """The brief's `Standards:` value: `<ID> <official name> (<where it comes from>)` items separated by
+    `;`, an item marked `(not checked)` when its source could not be opened, or `none — <why>`.
+    -> {"none": reason or None, "items": [{id, kind, url, note, checked}], "other": [unrecognised items]}."""
+    text = re.sub(r"^ASSUMED:\s*", "", (text or "").strip())
+    out = {"none": None, "items": [], "other": []}
+    m = re.match(r"none\b[\s:—–-]*(.*)", text, re.I)
+    if m:
+        out["none"] = m.group(1).strip() or "none stated"
+        return out
+    seen = set()
+    for part in re.split(r";", text):
+        part = re.sub(r"^ASSUMED:\s*", "", part.strip())
+        if not part:
+            continue
+        found = STD_ID.search(part)
+        e = std_entry(found.group(1)) if found else None
+        if not e:
+            out["other"].append(part)
+            continue
+        if e["id"] in seen:
+            continue
+        seen.add(e["id"])
+        note = (part[:found.start()] + part[found.end():])
+        note = re.sub(r"^\s*(MITRE\s+)?ATT&CK\s*", "", note, flags=re.I).strip(" —–-:,")
+        note = re.sub(r"^(MITRE\s+)?ATT&CK\s*$", "", note, flags=re.I)
+        e.update(note=note, checked="not checked" not in note.lower())
+        out["items"].append(e)
+    return out
+
+
+def standards_in(text):
+    """Catalogue IDs named in free text (mechanism.md's references), in order, once each."""
+    out, seen = [], set()
+    text = re.sub(r"techniques/(T\d{4})/(\d{3})", r"\1.\2", text or "")   # a sub-technique's URL is not its parent
+    text = re.sub(r"(cwe|capec)\.mitre\.org/data/definitions/(\d+)", lambda m: f"{m.group(1).upper()}-{m.group(2)} ", text, flags=re.I)
+    for m in STD_ID.finditer(text):
+        e = std_entry(m.group(1))
+        if e and e["id"] not in seen and not e["id"].startswith(("RFC", "M")):
+            seen.add(e["id"])
+            out.append(dict(e, note="", checked=True))
+    return out
+
+
+def std_cited(e, text):
+    """Does mechanism.md's reference list name this ID, or link its official page?"""
+    t = (text or "").lower()
+    return e["id"].lower() in t or e["url"].lower().rstrip("/") in t or e["id"].replace(" ", "").lower() in t
+
+
+def doc_standards(mission, mech):
+    """What the document shows under ## Standards: the brief's line, else the IDs mechanism.md cites."""
+    f = mission.get("fields", {})
+    if "Standards" in f:
+        s = parse_standards(f["Standards"])
+        s["source"] = "brief"
+        return s
+    items = standards_in((mech or {}).get("refs", ""))
+    return {"none": None, "items": items, "other": [], "source": "mechanism" if items else ""}
+
+
+def standards_section(std, method):
+    if not std["source"] and not method:
+        return []
+    L = ["## Standards", ""]
+    if std["none"]:
+        L += [f"No CVE, CWE, CAPEC or ATT&CK entry applies: {std['none'].rstrip('.')}.", ""]
+    elif std["items"]:
+        L.append("The public catalogue entries for what this mission reproduces"
+                 + (" (the brief's `Standards:` line), with the method the lab follows below them:"
+                    if std["source"] == "brief" else
+                    ", as `mechanism.md` cites them: the brief has no `Standards:` line.") )
+        L.append("")
+        L.append("| Catalogue | ID | Name, and where the mapping comes from |")
+        L.append("|---|---|---|")
+        for e in std["items"]:
+            note = md_cell(e["note"]) or "—"
+            L.append(f"| {e['kind']} | [{e['id']}]({e['url']}) | {note} |")
+        for o in std["other"]:
+            L.append(f"| Other | — | {md_cell(o)} |")
+        L.append("")
+        if any(not e["checked"] for e in std["items"]):
+            L += ["> Entries marked *not checked* could not be opened at their official source when the brief was written: confirm them before relying on them.", ""]
+        L += ["The entries describe the attack of the whole mission. A benign or control trace does not show it: its description and *Mechanism* say what it shows instead.", ""]
+    elif std["source"] == "brief":
+        L += ["_The brief's `Standards:` line names no recognised catalogue ID._", ""]
+    if method:
+        L += [f"**Method followed:** {method}", ""]
+    return L
 
 
 # --------------------------------------------------------------------------- who is who, diagrams
@@ -957,6 +1077,7 @@ def render(lab, trace, mission, expect, verify, now, lab_name="", mech=None, row
     L.append(desc[:1].upper() + desc[1:] + ("" if desc.endswith(".") else ".") if desc else
              "_No `Traces:` line for this trace in mission.md: add one to describe what it must show._")
     L.append("")
+    std = doc_standards(mission, mech or {})
     table = [
         ("Mission", mission["goal"] or "—"),
         ("Lab", f"`{lab_name}`"),
@@ -969,6 +1090,10 @@ def render(lab, trace, mission, expect, verify, now, lab_name="", mech=None, row
         ("Verification", f"{status} against `expect.json`"),
         ("cyberlab", version_cell(prov, doc_version)),
     ]
+    if std["items"]:
+        table.insert(1, ("Standards", ", ".join(f"[{e['id']}]({e['url']})" for e in std["items"])))
+    elif std["none"]:
+        table.insert(1, ("Standards", "none: " + std["none"]))
     L.append("| | |")
     L.append("|---|---|")
     L += [f"| {k} | {md_cell(val)} |" for k, val in table]
@@ -979,6 +1104,9 @@ def render(lab, trace, mission, expect, verify, now, lab_name="", mech=None, row
 
     # ---- Who is who: before any detail, so every address below has a name
     L += who_section(who)
+
+    # ---- Standards: the catalogue entries of the attack and the method they document
+    L += standards_section(std, f.get("Method", ""))
 
     # ---- What it contains
     L.append("## What it contains")
@@ -1208,6 +1336,9 @@ def doc_warnings(lab, trace, mission, mech, verify, who=None):
     w = []
     if trace not in mission["traces"]:
         w.append("no `- Traces: " + trace + " — …` line in mission.md (the document has no description)")
+    if (mission.get("goal") or mission.get("fields")) and "Standards" not in mission.get("fields", {}):
+        w.append("no `- Standards:` line in mission.md (the attack's CVE, CWE, CAPEC and ATT&CK IDs, "
+                 "or `none — <why>`: references/standards.md)")
     if not mech.get("found"):
         w.append("no mechanism.md in the lab (the document has no Mechanism section)")
     else:
@@ -1224,6 +1355,11 @@ def doc_warnings(lab, trace, mission, mech, verify, who=None):
                 w += [f"mechanism.md, Mermaid diagram in the {where}: {i}" for i in mermaid_lint(lines)]
         if not mech.get("refs"):
             w.append("mechanism.md has no `## References` list")
+        std = parse_standards(mission.get("fields", {}).get("Standards", ""))
+        missing = [e["id"] for e in std["items"] if not std_cited(e, mech.get("refs", ""))]
+        if missing:
+            w.append("mechanism.md's `## References` does not cite " + ", ".join(missing)
+                     + " from the brief's `Standards:` line (link each to its official page)")
     if who:
         if who["inferred"]:
             w.append(f"who is who was inferred from the trace: open mechanism.md's `## {trace}` section with "

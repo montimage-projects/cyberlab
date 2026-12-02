@@ -53,5 +53,9 @@ On one connection, 100 `GET /` streams paced 50 ms apart and never reset: the se
 ## References
 
 - [CVE-2023-44487 (NVD)](https://nvd.nist.gov/vuln/detail/CVE-2023-44487) — the vulnerability record.
+- [CWE-400: Uncontrolled Resource Consumption](https://cwe.mitre.org/data/definitions/400.html) — the weakness NVD lists for CVE-2023-44487.
+- [CAPEC-125: Flooding](https://capec.mitre.org/data/definitions/125.html) — the attack pattern: a large number of interactions in a short time to exhaust the target.
+- [MITRE ATT&CK T1499.002: Endpoint Denial of Service: Service Exhaustion Flood](https://attack.mitre.org/techniques/T1499/002/) — the technique (HTTP floods), a sub-technique of T1499, to which CAPEC-125 maps.
+- [How it works: the novel HTTP/2 "Rapid Reset" DDoS attack (Google Cloud)](https://cloud.google.com/blog/products/identity-security/how-it-works-the-novel-http2-rapid-reset-ddos-attack) — the method: open a stream, cancel it at once, repeat; linked from the NVD record.
 - [HTTP/2 Rapid Reset: deconstructing the record-breaking attack (Cloudflare)](https://blog.cloudflare.com/technical-breakdown-http2-rapid-reset-ddos-attack/) — how the attack works and what was seen in the wild.
 - [RFC 9113: HTTP/2](https://www.rfc-editor.org/rfc/rfc9113) — streams, `HEADERS`, `RST_STREAM` and `SETTINGS_MAX_CONCURRENT_STREAMS`.
