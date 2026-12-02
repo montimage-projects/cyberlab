@@ -425,6 +425,24 @@ class Standards(unittest.TestCase):
         self.assertIn("CAPEC-125", w[0])
         self.assertNotIn("CWE-400", w[0])
 
+    def test_cited_means_the_whole_id_or_its_page(self):
+        cite = lambda sid, text: trace_doc.std_cited(trace_doc.std_entry(sid), text)
+        self.assertFalse(cite("CWE-40", self.REFS))
+        self.assertFalse(cite("T1499", self.REFS))
+        self.assertFalse(cite("RFC 911", "see RFC 9113"))
+        self.assertTrue(cite("CWE-400", self.REFS))
+        self.assertTrue(cite("T1499.002", self.REFS))
+        self.assertTrue(cite("T1499", "the technique (https://attack.mitre.org/techniques/T1499/)."))
+        self.assertTrue(cite("RFC 9113", "RFC9113 section 6"))
+        self.assertTrue(cite("CAPEC-125", "- [Flooding](https://capec.mitre.org/data/definitions/125.html)"))
+
+    def test_parent_of_a_cited_entry_still_warns(self):
+        line = "CWE-40 Path Equivalence (by description); T1499 Endpoint Denial of Service (by description)"
+        w = [w for w in self.warnings(self.brief(Standards=line), self.mech(self.REFS)) if "does not cite" in w]
+        self.assertEqual(len(w), 1)
+        self.assertIn("CWE-40", w[0])
+        self.assertIn("T1499", w[0])
+
     def test_lab_without_brief_line_shows_what_mechanism_cites(self):
         lines = self.render(mission(), self.mech())
         self.assertIn("## Standards", lines)

@@ -495,8 +495,13 @@ def standards_in(text):
 
 def std_cited(e, text):
     """Does mechanism.md's reference list name this ID, or link its official page?"""
-    t = (text or "").lower()
-    return e["id"].lower() in t or e["url"].lower().rstrip("/") in t or e["id"].replace(" ", "").lower() in t
+    t = text or ""
+    for sid in {e["id"], e["id"].replace(" ", "")}:
+        # Whole IDs only: CWE-40 is not cited by CWE-400, nor T1499 by T1499.002 or …/T1499/002/.
+        if re.search(r"(?<![\w-])" + re.escape(sid) + r"(?![\w-]|[./]\d)", t, re.I):
+            return True
+    # The page itself, not a longer path under it (…/T1499/ is not …/T1499/002/).
+    return re.search(re.escape(e["url"].rstrip("/")) + r"/?(?![\w/-]|\.\w)", t, re.I) is not None
 
 
 def doc_standards(mission, mech):
