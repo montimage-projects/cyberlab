@@ -31,6 +31,7 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | `http-payloads` | attack, benign | attack strings from `payloads/<mode>.jsonl`; the victim executes nothing |
 | `port-scan` | attack, benign | stdlib socket scan; capture of all TCP |
 | `protocol-capture` | capture | a protocol's own server and client (Redis example) exercising every message type |
+| `saddam-ssdp` | attack, benign | pinned-source Saddam generator on Python 2.7; SSDP reflector, spoofing and amplification-ratio expectation |
 
 ## Adapting a template
 

@@ -1,0 +1,56 @@
+# summary: pinned-source Saddam SSDP reflection attack: spoofed M-SEARCH to a lab reflector, amplified replies to a victim
+# Run: cyberlab run <lab> attack ; cyberlab run <lab> benign
+# Spoofing is confined to this lab's internal TEST-NET subnet. Set CYBERLAB_PROJECT_SUFFIX=issue36-saddam-ssdp for parallel test runs.
+name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-saddam-ssdp}
+networks:
+  lab:
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam:
+      config:
+        - subnet: ${CYBERLAB_SUBNET:-198.51.100.48/29}
+services:
+  victim:
+    image: python:3.12-slim
+    networks:
+      lab:
+        ipv4_address: ${CYBERLAB_VICTIM_IP:-198.51.100.50}
+    depends_on:
+      capture: { condition: service_healthy }
+    environment:
+      VICTIM_IP: ${CYBERLAB_VICTIM_IP:-198.51.100.50}
+    volumes: ["./victim_runner.py:/lab/victim_runner.py:ro"]
+    command: python /lab/victim_runner.py ${MODE:-attack}
+  reflector:
+    image: python:3.12-slim
+    networks:
+      lab:
+        ipv4_address: ${CYBERLAB_REFLECTOR_IP:-198.51.100.51}
+    environment:
+      REFLECTOR_IP: ${CYBERLAB_REFLECTOR_IP:-198.51.100.51}
+    volumes: ["./ssdp_responder.py:/lab/ssdp_responder.py:ro"]
+    command: python /lab/ssdp_responder.py
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:reflector"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-attack}.pcap udp port 1900 or icmp
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-attack}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./generator-image
+    cap_add: [NET_RAW]
+    networks:
+      lab:
+        ipv4_address: ${CYBERLAB_GENERATOR_IP:-198.51.100.52}
+    depends_on:
+      victim: { condition: service_started }
+      reflector: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      VICTIM_IP: ${CYBERLAB_VICTIM_IP:-198.51.100.50}
+      REFLECTOR_IP: ${CYBERLAB_REFLECTOR_IP:-198.51.100.51}
+      ATTACK_DURATION: ${ATTACK_DURATION:-5}
+      ATTACK_INTERVAL: ${ATTACK_INTERVAL:-0.1}
+      BENIGN_SECONDS: ${BENIGN_SECONDS:-6}
+    volumes: ["./saddam_driver.py:/lab/saddam_driver.py:ro"]
+    command: python /lab/saddam_driver.py ${MODE:-attack}

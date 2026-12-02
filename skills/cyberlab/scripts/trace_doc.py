@@ -729,6 +729,13 @@ def pinned_of(service):
     return (pinned[0] if len(pinned) == 1 else pinned) if pinned else None
 
 
+def capture_namespace(prov):
+    """Lab service whose namespace holds the capture; victim unless compose shares another."""
+    svc = (prov.get("services") or {}).get("capture") or {}
+    nm = str(svc.get("network_mode") or "")
+    return nm.split(":", 1)[1] if nm.startswith("service:") else "victim"
+
+
 def pinned_addresses(prov):
     """{address: service} for the ipv4_address values docker-compose.yml pins (fake-WAN labs)."""
     out = {}
@@ -874,7 +881,7 @@ def who_is_who(trace, prov, mech, mission, rows, lab=""):
     out.sort(key=lambda e: (order.get(e["role"], 2 if e["how"] in ("declared", "recorded") and not e["role"].startswith("Other") else 3), -(e["sent"] + e["recv"])))
     return {"kind": kind, "gen": gen_role, "vic": vic_role, "rows": out, "pairs": pairs, "unresolved": unresolved,
             "crafted": crafted, "derived": derived, "script": script, "lab": bool(services), "inferred": any(e["how"] == "inferred" and not e["role"].startswith("Other") for e in out),
-            "pinned": pinned_addresses(prov)}
+            "pinned": pinned_addresses(prov), "capture_service": capture_namespace(prov)}
 
 
 def mm(s):
@@ -910,9 +917,10 @@ def who_diagram(who):
     for (s, d), n in edges.most_common(12):
         if s != d:
             L.append(f'  {s} -- "{n} frame{"s" if n != 1 else ""}" --> {d}')
-    vic = next((e for e in shown if e["role"] == who["vic"] and e["how"] == "recorded"), None)
-    if vic and not who["crafted"]:   # victim first, so the diagram reads attacker -> victim -> capture
-        L.append(f'  {ids[vic["addr"]]} -.- cap(["{mm("capture: tcpdump in the network namespace of service victim")}"])')
+    cap_svc = who.get("capture_service", "victim")
+    cap = next((e for e in shown if e.get("service") == cap_svc and e["how"] == "recorded"), None)
+    if cap and not who["crafted"]:
+        L.append(f'  {ids[cap["addr"]]} -.- cap(["{mm(f"capture: tcpdump in the network namespace of service {cap_svc}")}"])')
     L.append("  classDef attacker stroke:#d33,stroke-width:3px")
     L.append("  classDef victim stroke:#36c,stroke-width:3px")
     for e in shown:
@@ -1017,7 +1025,7 @@ def generation_diagram(trace, crafted, prov, verified, command):
     else:
         steps = [f"cyberlab run, mode {(prov.get('env') or {}).get('MODE', name)}",
                  "isolation policy checked; lab up on an internal network",
-                 "generator sends the traffic; tcpdump captures it in the victim's namespace"]
+                 f"generator sends the traffic; tcpdump captures it in the {capture_namespace(prov)}'s namespace"]
         pcap = f"out/{trace}, {prov.get('dropped', '?')} packets dropped"
     if not command:
         steps[0] = "command not recorded"
@@ -1068,7 +1076,8 @@ def who_section(who):
     elif who["crafted"]:
         s += " The trace is crafted: the generator wrote these addresses, and no host or network was involved."
     elif who["lab"]:
-        s += " The capture ran in the victim's network namespace: the trace shows the traffic as the victim saw it."
+        cap_svc = who.get("capture_service", "victim")
+        s += f" The capture ran in the {cap_svc}'s network namespace: the trace shows the traffic as the {cap_svc} saw it."
     others = [e for e in rows if e["role"].startswith("Other")]
     if others:
         s += f" {len(others)} other address(es) appear in the table."
