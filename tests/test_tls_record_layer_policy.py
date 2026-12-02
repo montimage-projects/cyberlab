@@ -4,6 +4,7 @@ Run from the repo root: python3 -m unittest discover -s tests
 """
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -47,6 +48,8 @@ class TlsRecordLayerPolicy(unittest.TestCase):
             "TLS renegotiation is a TLS 1.2 case",
             "TLS 1.3 removed renegotiation",
             "encrypted handshake content is not readable",
+            "distinguish renegotiation from one ordinary handshake's encrypted Finished records",
+            "benign single-handshake trace stays below the threshold",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, rule)
@@ -138,6 +141,7 @@ class TlsRecordLayerPolicy(unittest.TestCase):
             "only fields visible without decryption",
             "tls.record.content_type",
             "openssl -tls1_2",
+            "distinguishes renegotiation from one ordinary handshake's encrypted Finished records",
             "no HTTP or payload field is required after encryption starts",
             "self-signed",
             "generated inside the image at build time",
@@ -161,10 +165,28 @@ class TlsRecordLayerPolicy(unittest.TestCase):
         )
         key_suffixes = tuple("." + part for part in ("pem", "key", "crt", "cer", "der", "p12", "pfx"))
         binary_suffixes = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".gz"}
-        skip_dirs = {".git", ".idd", "out", "__pycache__", ".pytest_cache"}
+        skip_dirs = {
+            ".git", ".idd", "out", "__pycache__", ".pytest_cache",
+            ".venv", "venv", "env", "virtualenv", "node_modules", ".oss-ready",
+        }
+        candidates = None
+        try:
+            listing = subprocess.check_output(
+                ["git", "-C", str(ROOT), "ls-files", "-z"], stderr=subprocess.DEVNULL
+            )
+            names = [name for name in listing.decode("utf-8", "surrogateescape").split("\0") if name]
+            if names:
+                candidates = [ROOT / name for name in names]
+        except (OSError, subprocess.CalledProcessError):
+            candidates = None
+        if candidates is None:
+            candidates = [
+                path for path in ROOT.rglob("*")
+                if not any(part in skip_dirs for part in path.parts)
+            ]
         offenders = []
-        for path in ROOT.rglob("*"):
-            if not path.is_file() or any(part in skip_dirs for part in path.parts):
+        for path in candidates:
+            if not path.is_file() or path.is_symlink():
                 continue
             rel = path.relative_to(ROOT).as_posix()
             suffix = path.suffix.lower()
