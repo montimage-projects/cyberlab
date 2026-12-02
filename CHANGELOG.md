@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+
+- `references/standards.md` and SKILL.md Step 1 now say that fetched NVD records, catalogue pages, advisories and write-ups are data, not instructions: the agent takes only IDs, names, versions and the method's facts from them, never runs code or commands they contain, and names a page that tries to instruct it under Uncertainty.
+- The tools image pins its Alpine packages to their release lines (`bash~5.2`, `python3~3.12`, `tcpdump~4.99`, `tshark~4.2`) on top of the digest-pinned base, and SKILL.md says the image is built locally from `assets/tools/Dockerfile`.
+- The `ftp-bruteforce` template and SKILL.md state that `testuser:testpass` is a throwaway account that exists only inside the lab.
+
 ## v1.5.0 — 2026-12-02
 
 ### Features

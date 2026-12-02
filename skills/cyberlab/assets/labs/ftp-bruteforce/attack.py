@@ -13,6 +13,8 @@ host, mode = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "attack")
 if mode not in ("attack", "benign"):
     sys.exit(f"Error: mode '{mode}' is not attack or benign.")
 time.sleep(3)  # let tcpdump start
+# Lab-only values: the guesses are common passwords, and "testpass" is the throwaway account the
+# victim image creates (victim-image/Dockerfile). Neither is a real credential.
 passwords = ["123456", "password", "admin", "qwerty", "letmein", "root", "test", "ftp"] if mode == "attack" else ["testpass"]
 failed = ok = 0
 for pw in passwords:
