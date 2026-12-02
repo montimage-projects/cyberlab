@@ -91,10 +91,10 @@ class RelationExpectation(unittest.TestCase):
         self.assertEqual(len(matched), 1)
         self.assertEqual(matched[0][0], 0.1)
 
-    def test_rows_after_keeps_only_later_rows(self):
+    def test_rows_following_keeps_only_later_rows(self):
         rows = [(2.0, 1, set(), "a"), (1.0, 1, set(), "a")]
         earlier = [(1.5, 1, set(), "a")]
-        self.assertEqual([row[0] for row in verify.rows_after(rows, earlier)], [2.0])
+        self.assertEqual([row[0] for row in verify.rows_following(rows, earlier)], [2.0])
 
     def test_expect_json_checks_every_acceptance_claim(self):
         with open(os.path.join(LAB, "expect.json")) as f:
