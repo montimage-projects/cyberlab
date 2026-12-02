@@ -36,6 +36,13 @@ expectation (write two):
                    {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0", "distinct": "tcp.dstport", "min": 1000}.
   "gap_min": S / "gap_max": S   every interval between consecutive matches is >= / <= S seconds
                    (needs 2 matches), e.g. one attempt every 20 s: "gap_min": 18, "gap_max": 22.
+Relations between events (what a learn-then-detect or host-tagging rule keys on):
+  "before_filter": F    count only matches before the first frame matching filter F.
+  "after_filter": F     count only matches after the last frame matching filter F; with optional
+                        "after_min": S / "after_max": S, count only matches at least / at most
+                        S seconds after that reference frame (expiry windows).
+  "same_source_as": F   count only matches sharing ip.src, ipv6.src or eth.src with a frame
+                        matching filter F (the same host by IP or MAC).
 "claim": text  the sentence of the brief this expectation proves (shown in the result).
 Fields given to count_field and distinct must be dissected fields: tshark cannot print a byte slice
 (tcp.payload[0:2]); check such values with one filter per value instead.
@@ -52,7 +59,8 @@ import subprocess
 import sys
 
 KEYS = {"filter", "min", "max", "endpoints", "count_field", "count_value", "window", "distinct",
-        "gap_min", "gap_max", "claim"}
+        "gap_min", "gap_max", "before_filter", "after_filter", "after_min", "after_max",
+        "same_source_as", "claim"}
 LINKTYPES_OK = ("ether", "linux cooked", "linux-sll", "raw ip", "rawip", "raw")
 
 
@@ -103,8 +111,11 @@ def matches(path, flt, field=None, value=None, distinct=None):
             vals = [v for v in p[col[field]].split(",") if v != ""]
             units = sum(1 for v in vals if value is None or v == str(value))
         dvals = {v for v in p[col[distinct]].split(",") if v != ""} if distinct else set()
-        src = next((p[col[f]] for f in ("ip.src", "ipv6.src", "eth.src") if p[col[f]]), "")
-        rows.append((float(p[col["frame.time_relative"]] or 0), units, dvals, src))
+        srcvals = []
+        for f in ("ip.src", "ipv6.src", "eth.src"):
+            srcvals.extend(v for v in p[col[f]].split(",") if v)
+        src = srcvals[0] if srcvals else ""
+        rows.append((float(p[col["frame.time_relative"]] or 0), units, dvals, src, frozenset(srcvals)))
     return rows, None
 
 
@@ -120,6 +131,38 @@ def max_in_window(rows, width):
     return best
 
 
+def rows_before(rows, ref_rows):
+    """Rows before the first reference frame; none when the reference is absent."""
+    if not ref_rows:
+        return []
+    cutoff = min(r[0] for r in ref_rows)
+    return [r for r in rows if r[0] < cutoff]
+
+
+def rows_after(rows, ref_rows, min_delta=None, max_delta=None):
+    """Rows after the last reference frame, optionally bounded by seconds since it."""
+    if not ref_rows:
+        return []
+    base = max(r[0] for r in ref_rows)
+    out = []
+    for row in rows:
+        delta = row[0] - base
+        if delta <= 0:
+            continue
+        if min_delta is not None and delta < min_delta:
+            continue
+        if max_delta is not None and delta > max_delta:
+            continue
+        out.append(row)
+    return out
+
+
+def rows_same_source(rows, ref_rows):
+    """Rows sharing any captured source identifier (IP, IPv6 or MAC) with a reference row."""
+    refs = set().union(*(r[4] for r in ref_rows)) if ref_rows else set()
+    return [r for r in rows if r[4] & refs]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--lab", required=True, help="lab directory holding expect.json and out/")
@@ -129,7 +172,8 @@ def main():
     if not os.path.isfile(exp_path):
         die(f"{exp_path} not found. Write the mission's expectations there (references/mission.md).")
     try:
-        exp = json.load(open(exp_path))
+        with open(exp_path) as f:
+            exp = json.load(f)
     except json.JSONDecodeError as e:
         die(f"{exp_path} is not valid JSON ({e}).")
     traces = exp.get("traces")
@@ -180,12 +224,50 @@ def main():
             lo, hi, ep = int(e.get("min", 0 if "max" in e else 1)), e.get("max"), e.get("endpoints")
             cf, cv, win, dist = e.get("count_field"), e.get("count_value"), e.get("window"), e.get("distinct")
             gmin, gmax = e.get("gap_min"), e.get("gap_max")
+            before_f, after_f, same_source = e.get("before_filter"), e.get("after_filter"), e.get("same_source_as")
+            amin, amax = e.get("after_min"), e.get("after_max")
+            if (amin is not None or amax is not None) and not after_f:
+                res(False, f"'{flt}': after_min/after_max need after_filter")
+                continue
+            try:
+                amin = None if amin is None else float(amin)
+                amax = None if amax is None else float(amax)
+                if (amin is not None and amin < 0) or (amax is not None and amax < 0):
+                    raise ValueError("negative bound")
+            except (TypeError, ValueError):
+                res(False, f"'{flt}': after_min/after_max must be non-negative seconds")
+                continue
+            if any(x is not None and not isinstance(x, str) for x in (before_f, after_f, same_source)):
+                res(False, f"'{flt}': before_filter, after_filter and same_source_as must be display filters")
+                continue
             rows, terr = matches(path, flt, cf, cv, dist)
             if terr:
                 res(False, f"tshark rejects filter '{flt}': {terr}")
                 continue
+            all_rows = rows
+            refs, ref_error = {}, ""
+            for rf in dict.fromkeys(x for x in (before_f, after_f, same_source) if x):
+                refs[rf], ref_error = matches(path, rf)
+                if ref_error:
+                    res(False, f"tshark rejects relational filter '{rf}': {ref_error}")
+                    break
+            if ref_error:
+                continue
+            notes = []
+            if before_f:
+                rows = rows_before(rows, refs[before_f])
+                notes.append(f"before the first frame matching '{before_f}'")
+            if after_f:
+                rows = rows_after(rows, refs[after_f], amin, amax)
+                bounds = ""
+                if amin is not None or amax is not None:
+                    bounds = f", {amin if amin is not None else 0}..{amax if amax is not None else '∞'} s later"
+                notes.append(f"after the last frame matching '{after_f}'{bounds}")
+            if same_source:
+                rows = rows_same_source(rows, refs[same_source])
+                notes.append(f"sharing ip.src, ipv6.src or eth.src with a frame matching '{same_source}'")
             unit = f"{cf}{'=' + str(cv) if cv is not None else ''} occurrence(s)" if cf else "frame(s)"
-            total = sum(r[1] for r in rows)
+            total = sum(r[1] for r in all_rows)
             rng = f"{lo}..{hi if hi is not None else '∞'}"
             if win is not None:
                 n = max_in_window(rows, float(win))
@@ -194,8 +276,10 @@ def main():
                 n = len(set().union(*(r[2] for r in rows))) if rows else 0
                 what = f"'{flt}' matches {total} {unit} with {n} distinct {dist} value(s), expected {rng}"
             else:
-                n = total
+                n = sum(r[1] for r in rows)
                 what = f"'{flt}' matches {n} {unit}, expected {rng}"
+            if notes:
+                what += "; counted only " + " and ".join(notes)
             ok = n >= lo and (hi is None or n <= int(hi))
             if ep:
                 nsrc = len({r[3] for r in rows if r[3]})
