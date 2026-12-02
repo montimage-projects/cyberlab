@@ -1,0 +1,34 @@
+{
+  "max_frames": 5000,
+  "traces": {
+    "attack.pcap": [
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 40, "claim": "the detectable act is a 40-port scan"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "distinct": "tcp.dstport", "min": 40, "claim": "the scan touches 40 different destination ports"},
+      {"filter": "http.request", "after_filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "same_source_as": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 8, "claim": "ordinary HTTP follow-up comes after the scan and from the scanning host"},
+      {"filter": "http.request && ip.src == 198.51.100.102", "before_filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 1, "claim": "the second client sends the same ordinary traffic before the act"},
+      {"filter": "http.request && ip.src == 198.51.100.102", "after_filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 8, "claim": "the second client continues the same ordinary traffic after the act"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139 && ip.src == 198.51.100.102", "max": 0, "claim": "the second client never performs the port-scan act"},
+      {"filter": "http", "min": 1, "endpoints": 2}
+    ],
+    "attack-arp.pcap": [
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 40, "claim": "the same detectable act precedes the non-IP follow-up"},
+      {"filter": "arp.opcode == 1", "after_filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "same_source_as": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 6, "claim": "ARP follow-up comes after the scan and shares the scanning host's MAC address"},
+      {"filter": "ip.src == 198.51.100.101", "after_filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "max": 0, "claim": "the tagged host's follow-up is ARP only: it sends no IP packet after the scan"},
+      {"filter": "http.request && ip.src == 198.51.100.102", "min": 8, "claim": "the second client keeps sending ordinary HTTP traffic"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139 && ip.src == 198.51.100.102", "max": 0, "claim": "the second client never performs the port-scan act"}
+    ],
+    "attack-expiry.pcap": [
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 40, "claim": "the expiry case starts with the detectable act"},
+      {"filter": "http.request", "after_filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "after_max": 6, "same_source_as": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 3, "claim": "ordinary follow-up inside the stated 6-second expiry comes from the scanning host"},
+      {"filter": "http.request", "after_filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "after_min": 6, "same_source_as": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "min": 5, "claim": "ordinary follow-up continues after the stated 6-second expiry"},
+      {"filter": "http.request && ip.src == 198.51.100.102", "min": 8, "claim": "the second client keeps sending the same ordinary traffic"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139 && ip.src == 198.51.100.102", "max": 0, "claim": "the second client never performs the port-scan act"}
+    ],
+    "benign.pcap": [
+      {"filter": "http.request && ip.src == 198.51.100.101", "min": 8, "claim": "the generator sends ordinary HTTP traffic"},
+      {"filter": "http.request && ip.src == 198.51.100.102", "min": 10, "claim": "the second client sends the same ordinary HTTP traffic"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport >= 8100 && tcp.dstport <= 8139", "max": 0, "claim": "no host performs the port-scan act"},
+      {"filter": "http", "min": 1, "endpoints": 2}
+    ]
+  }
+}
