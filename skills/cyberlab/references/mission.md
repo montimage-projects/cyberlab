@@ -15,7 +15,8 @@ Write `<lab>/mission.md` with exactly these lines (`ASSUMED:` in front of each v
 - Protocol: <protocol, transport and port, e.g. FTP over TCP 21; for a new protocol, its parent selector, e.g. tcp:port=2208>
 - Standards: <ID> <official name> (<where it comes from>); …  — the attack's CVE, CWE, CAPEC and ATT&CK entries, each checked at its source (references/standards.md); or none — <why, e.g. protocol capture, not an attack>
 - Method: <the documented source the generator follows: catalogue entry and section, advisory or write-up> → <what this lab does>
-- Traces: <file name> — <what must be visible in it>; [rule <N>: <its condition and threshold, e.g. >20 A-ASSOCIATE-RQ in 5 s>; fires | stays silent]   (one line per trace; as many as the task needs; the rule part when the consumer named a rule)
+- Tool modes: <tool> = <mode> — <public source>; …; <mode> — not traced: <why>   (only when the mission names a tool; every plausible mode from its public source or documentation)
+- Traces: <file name> — <tool mode it covers, when the brief has Tool modes>: <what must be visible in it>; [rule <N>: <its condition and threshold, e.g. >20 A-ASSOCIATE-RQ in 5 s>; fires | stays silent]   (one line per trace; as many as the task needs; the rule part when the consumer named a rule)
 - Generator: <crafted | lab> — <why, from the table below>
 - Server/client: <images or implementations used, with versions>   (lab only)
 - Stand-ins: <TEST-NET address> = <real address it stands for>, …   (fake-WAN labs only: references/lab-authoring.md → *Fake-WAN addresses*)
@@ -28,7 +29,9 @@ Write `<lab>/mission.md` with exactly these lines (`ASSUMED:` in front of each v
 
 The `## Log` keeps the history of a reused lab: one dated line per request, added at the end.
 
-When the request comes from another skill or agent, derive every line from that request and do not ask questions: the caller already knows what it needs. That includes `Standards:` and `Method:`: take the IDs the request or its rule names, derive the rest through the catalogues (`references/standards.md`).
+When the mission names a tool, the `Tool modes:` line lists every plausible mode found in the tool's public source or documentation before traces are chosen. Each item names its source. A mode not produced is marked `not traced: <why>` on the same line; never infer a mode from an evaluation capture. Each `Traces:` line then names the mode it covers, so the traces can be checked mode by mode. When no tool is named, omit the line.
+
+When the request comes from another skill or agent, derive every line from that request and do not ask questions: the caller already knows what it needs. That includes `Standards:`, `Method:` and, when it names a tool, `Tool modes:`: take the IDs the request or its rule names, derive the rest through the catalogues (`references/standards.md`).
 
 `ASSUMED:` marks a guess about the consumer's **need** (the protocol variant, a threshold, what must be visible). Implementation choices you make to serve a stated need (server image and version, client, ports) are decisions, not assumptions: write them on the `Generator:` and `Server/client:` lines with the reason, and do not mark them `ASSUMED:`. When a person asked and the protocol, the attack variant or the consumer is unknown, ask once in a single message; otherwise mark the value `ASSUMED:`.
 
