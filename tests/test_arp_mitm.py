@@ -105,7 +105,7 @@ class Mechanism(unittest.TestCase):
 class ModeContract(unittest.TestCase):
     def test_unknown_mode_exits_nonzero_before_scapy_is_needed(self):
         script = os.path.join(LAB, "arp_mitm.py")
-        proc = subprocess.run([sys.executable, script, "not-a-mode"], capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, script, "not-a-mode"], capture_output=True, text=True, timeout=5)
         self.assertEqual(proc.returncode, 2)
         self.assertIn("usage: arp_mitm.py attack|benign", proc.stderr)
 

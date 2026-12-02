@@ -75,8 +75,9 @@ def run_benign():
 
     set_mac(ATTACKER_MAC)
     announce_presence(sendp, Ether, ARP)
+    time.sleep(DIRECT_SECONDS)
     probe_victim(sendp, Ether, IP, ICMP)
-    time.sleep(DIRECT_SECONDS + RELAY_SECONDS)
+    time.sleep(RELAY_SECONDS)
     print("benign: victim/peer stream left direct; no ARP poisoning", flush=True)
     return 0
 
