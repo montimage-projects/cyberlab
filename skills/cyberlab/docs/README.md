@@ -105,7 +105,7 @@ With the skill installed, the request alone is enough, or the slash form in Clau
 | `scripts/lab_policy.py` | isolation policy for a resolved compose file |
 | `scripts/verify.py` | expectations check (tshark filters, counts, time windows, distinct values, spacing, endpoints) |
 | `scripts/craft_pcap.py` | synthetic traces: payloads behind real Ethernet/IP/TCP/UDP headers |
-| `scripts/trace_doc.py` | per-trace provenance and document (`out/<trace>.md`): who is who, Mermaid diagrams, checks, reproduction |
+| `scripts/trace_doc.py` | per-trace provenance and document (`out/<trace>.md`): who is who, standards (CVE, CWE, CAPEC, ATT&CK) with links, Mermaid diagrams, checks, reproduction |
 | `assets/tools/` | the tools image (tcpdump, tshark, Python) |
 | `assets/labs/` | templates: ftp-bruteforce, h2c-rapid-reset, http-payloads, port-scan, protocol-capture |
 | `references/` | mission brief and expectations, standards (CVE, CWE, CAPEC, ATT&CK) and the method, lab authoring, crafted traces, safety |

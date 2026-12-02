@@ -308,7 +308,7 @@ The CLI underneath (`skills/cyberlab/scripts/cyberlab --help`):
 | `cyberlab craft <lab> <trace> -- <args>` | synthetic trace with no network, then verify |
 | `cyberlab craft <lab> <trace> --script <file.py> [-- args]` | same, from your own generator script in the lab directory |
 | `cyberlab verify <lab> [trace.pcap]...` | check traces against `expect.json` (and rewrite their documents) |
-| `cyberlab doc <lab> [trace.pcap]...` | (re)write `out/<trace>.md`, the reproduction document, e.g. for traces made before documents existed |
+| `cyberlab doc <lab> [trace.pcap]...` | (re)write `out/<trace>.md`, the reproduction document, e.g. for traces made before documents existed; warns (`WARN doc`) when the brief has no `Standards:` line or `mechanism.md` leaves out one of its entries (a lab made before 1.5.0: add `Standards: <entries>` or `Standards: none — <why>` to its `mission.md`) |
 | `cyberlab status [lab]` / `down <lab> [--images]` / `nuke [--images]` | list / stop one / remove every cyberlab lab; `--images` also removes the images built for the lab(s), never pulled images or the tools image (`status` is the dry run of both) |
 
 Exit codes: `0` ok, `1` usage or environment error, `2` a policy, lab or expectation check failed.
@@ -335,7 +335,8 @@ A lab directory holds `mission.md` (with a `## Log` of each request), `mechanism
 
 ```mermaid
 flowchart LR
-    W["Who is who<br/>attacker and victim addresses"] --> X["What it contains<br/>exchange, traffic, protocols"]
+    W["Who is who<br/>attacker and victim addresses"] --> S["Standards<br/>CVE, CWE, CAPEC, ATT&CK and the method"]
+    S --> X["What it contains<br/>exchange, traffic, protocols"]
     X --> M["Mechanism<br/>from mechanism.md"]
     M --> C["What was checked"]
     C --> G["How it was generated"]
@@ -343,6 +344,7 @@ flowchart LR
 ```
 
 - **Who is who:** every address in the trace with its role (attacker or client, victim or server, other), its MAC, lab service and image, and the frames it sent and received, as a table and a flowchart. Lab captures take the addresses Docker gave each service during the run, and say which ones a fake-WAN lab pins in `docker-compose.yml`; crafted traces take them from `craft_pcap.py` or a `Roles:` line in `mechanism.md`. When neither exists, the document only says which host spoke first, and `doc` warns.
+- **Standards:** the brief's `Standards:` entries (CVE, CWE, CAPEC, MITRE ATT&CK), each with its catalogue, a link to its official page, its name and where the mapping came from, plus the method the generator followed (the `Method:` line); the summary table gets a *Standards* row. A lab whose brief has no `Standards:` line shows the IDs `mechanism.md` cites.
 - **What it contains:** the brief's description; a sequence diagram of the first 30 frames that carry the exchange (payloads, non-TCP frames, connection openings and resets; in a trace without payloads, all but pure ACKs), a chart of frames over time and a pie of protocols; the protocol hierarchy, conversations and first 40 packets in a folded block.
 - **Mechanism:** who is who, how the attack or protocol works, what this trace shows of it (with its diagrams), and the references, from `mechanism.md`. Every template ships one.
 - **What was checked:** the trace's expectations and the last verification result.
@@ -377,7 +379,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── verify.py           expectations check (tshark filters, counts, time windows, distinct values, spacing, endpoints)
 │   │   ├── craft_pcap.py       synthetic traces: payloads behind real headers
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
-│   ├── references/             mission brief, lab authoring, crafted traces, safety
+│   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, safety
 │   ├── assets/labs/            templates: ftp-bruteforce, h2c-rapid-reset, http-payloads, port-scan, protocol-capture
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals
@@ -396,6 +398,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 
 - [`skills/cyberlab/SKILL.md`](skills/cyberlab/SKILL.md): the workflow the agent follows
 - [`skills/cyberlab/references/mission.md`](skills/cyberlab/references/mission.md): mission brief, choosing the generator, `expect.json` format
+- [`skills/cyberlab/references/standards.md`](skills/cyberlab/references/standards.md): finding and checking an attack's CVE, CWE, CAPEC and ATT&CK entries, `Standards: none — <why>`, and the documented method the generator follows
 - [`skills/cyberlab/references/lab-authoring.md`](skills/cyberlab/references/lab-authoring.md): the lab contract, adapting a template, fake-WAN addresses, failures seen before
 - [`skills/cyberlab/references/crafted.md`](skills/cyberlab/references/crafted.md): crafted (synthetic) traces, including *Crafted evidence traces* (`craft --script`)
 - [`skills/cyberlab/references/safety.md`](skills/cyberlab/references/safety.md): threat model, why fake-WAN subnets are TEST-NET only, payload rules

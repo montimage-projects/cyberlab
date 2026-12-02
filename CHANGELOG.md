@@ -2,13 +2,17 @@
 
 ## Unreleased
 
+## v1.5.0 — 2026-12-02
+
 ### Features
 
-- Standards for attack missions. Step 1 now identifies the attack's CVE, CWE, CAPEC and MITRE ATT&CK entries: the IDs the request or its rule names, then the ones derived through the catalogues' own cross-links (NVD weaknesses → CWE, CWE related attack patterns → CAPEC, CAPEC taxonomy mappings → ATT&CK), each checked at its official source (NVD API, CWE API, CAPEC and ATT&CK pages) and written with its official name. A new `references/standards.md` says how, when no entry applies (`none — <why>`), and what each catalogue gives the lab.
+- Standards for attack missions (#26). Step 1 now identifies the attack's CVE, CWE, CAPEC and MITRE ATT&CK entries: the IDs the request or its rule names, then the ones derived through the catalogues' own cross-links (NVD weaknesses → CWE, CWE related attack patterns → CAPEC, CAPEC taxonomy mappings → ATT&CK), each checked at its official source (NVD API, CWE API, CAPEC and ATT&CK pages) and written with its official name. A new `references/standards.md` says how, when no entry applies (`none — <why>`), and what each catalogue gives the lab.
   - A documented method: the brief's new `Method:` line names the source the generator follows (a CAPEC execution flow, a CVE advisory or write-up) and any departure from it; a CVE pins the victim to an affected version, and an expectation whose claim comes from a standard names it.
   - Every trace document gets a *Standards* row in its summary table and a `## Standards` section after *Who is who*: each entry with its catalogue, a link to its official page, its name and where the mapping came from, and the method followed. A lab without the line shows the IDs `mechanism.md` cites.
-  - `cyberlab doc` warns when a brief has no `Standards:` line and when `mechanism.md`'s references do not cite an entry of it. The hand-off report gets a `Standards:` line; unchecked or by-description entries go under Uncertainty.
+  - `cyberlab doc` warns when a brief has no `Standards:` line (or an empty one) and when `mechanism.md`'s references do not cite an entry of it. The hand-off report gets a `Standards:` line; unchecked or by-description entries go under Uncertainty. Two IDs written in one item with a comma (`CWE-89, CWE-22 …`) are both kept.
   - The templates' `mechanism.md` references now cite their checked CWE, CAPEC and ATT&CK entries (e.g. CAPEC-49 for `ftp-bruteforce`; CWE-400, CAPEC-125 and T1499.002 for `h2c-rapid-reset`).
+
+**Full Changelog**: https://github.com/montimage-projects/cyberlab/compare/v1.4.0...v1.5.0
 
 ## v1.4.0 — 2026-11-20
 
