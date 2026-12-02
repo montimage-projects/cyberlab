@@ -90,7 +90,7 @@ It warns (does not fail) on an image without a pinned tag. While running, `run` 
 |---|---|---|
 | Empty or tiny trace | capture stopped right after the generator, or the generator ran before tcpdump | keep the healthcheck + `depends_on: service_healthy`, the generator's initial sleep; `run` adds the 2 s grace |
 | Generator exits non-zero with DNS/pip errors | `pip install` at run time on the internal network | use the standard library, or install in a built image |
-| Protocol fields missing in the trace | TLS (443, FTPS, HTTPS) | use the cleartext variant of the protocol |
+| Protocol fields missing in the trace | TLS (443, FTPS, HTTPS) | use the cleartext variant of the protocol; a TLS lab is allowed only for the narrow record-layer exception in `references/safety.md` rule 5 (pinned TLS version, every expectation on cleartext TCP/record-header/pre-encryption handshake fields, `Traces:` names which) |
 | Window/rate expectations fail on crafted traces | crafted timing is compressed | use a lab with the real server |
 | `the capture dropped N packet(s)` | a burst outran tcpdump (seen when it wrote through a bind mount on Docker Desktop) | write to `/cap` inside the capture container as the templates do, raise `-B`, or pace the generator; never keep an incomplete trace |
 | Lab left running after an interruption | the run was killed | `cyberlab down <lab>`, or `cyberlab nuke` |
