@@ -13,6 +13,8 @@ Write `<lab>/mission.md` with exactly these lines (`ASSUMED:` in front of each v
 - Scope: <the task boundary later requests are tested against: protocol, attack or behaviour, server; e.g. "FTP brute force against vsftpd/proftpd, for an mmt-security rule">
 - Consumer: <who uses the traces: a person, or a calling skill/agent and what it does with them>
 - Protocol: <protocol, transport and port, e.g. FTP over TCP 21; for a new protocol, its parent selector, e.g. tcp:port=2208>
+- Standards: <ID> <official name> (<where it comes from>); …  — the attack's CVE, CWE, CAPEC and ATT&CK entries, each checked at its source (references/standards.md); or none — <why, e.g. protocol capture, not an attack>
+- Method: <the documented source the generator follows: catalogue entry and section, advisory or write-up> → <what this lab does>
 - Traces: <file name> — <what must be visible in it>; [rule <N>: <its condition and threshold, e.g. >20 A-ASSOCIATE-RQ in 5 s>; fires | stays silent]   (one line per trace; as many as the task needs; the rule part when the consumer named a rule)
 - Generator: <crafted | lab> — <why, from the table below>
 - Server/client: <images or implementations used, with versions>   (lab only)
@@ -26,7 +28,7 @@ Write `<lab>/mission.md` with exactly these lines (`ASSUMED:` in front of each v
 
 The `## Log` keeps the history of a reused lab: one dated line per request, added at the end.
 
-When the request comes from another skill or agent, derive every line from that request and do not ask questions: the caller already knows what it needs.
+When the request comes from another skill or agent, derive every line from that request and do not ask questions: the caller already knows what it needs. That includes `Standards:` and `Method:`: take the IDs the request or its rule names, derive the rest through the catalogues (`references/standards.md`).
 
 `ASSUMED:` marks a guess about the consumer's **need** (the protocol variant, a threshold, what must be visible). Implementation choices you make to serve a stated need (server image and version, client, ports) are decisions, not assumptions: write them on the `Generator:` and `Server/client:` lines with the reason, and do not mark them `ASSUMED:`. When a person asked and the protocol, the attack variant or the consumer is unknown, ask once in a single message; otherwise mark the value `ASSUMED:`.
 
@@ -66,7 +68,7 @@ Before writing a brief, look for a lab to continue:
    - Different protocol, different attack, or a consumer with an unrelated goal → start a new lab.
    - Unclear, and a person asked → ask once, naming the candidate lab and its scope. A calling skill never gets a question: if it named no lab, start a new one.
 3. Continuing a lab:
-   - Keep the goal and scope; a lab written before `Scope:` existed gets one now, derived from its goal and `Protocol:` lines (log it). Add the new traces under `Traces:` and a `## Log` line.
+   - Keep the goal and scope; a lab written before `Scope:` existed gets one now, derived from its goal and `Protocol:` lines (log it). A lab written before `Standards:` and `Method:` existed gets them now (`references/standards.md`), logged the same way; until it does, `cyberlab doc` warns on every trace. Add the new traces under `Traces:` and a `## Log` line.
    - Give each new trace a name not yet in `out/` that says what it shows (`attack-slow.pcap`, `benign-anon.pcap`, `capture-errors.pcap`). Reusing a name regenerates that trace and overwrites its file and provenance: do it only when asked.
    - Do not change what existing modes send or what existing expectations check; add new modes and new entries.
    - A request that would widen the scope (another server for the same attack, say) belongs to the lab only if the scope line already covers it; otherwise ask (a person) or start a new lab (a caller).
@@ -85,6 +87,8 @@ Take the first row that matches:
 An IoC-keyed rule takes the fake-WAN lab row even when a crafted trace could carry the real address: craft it only when the literal public address must appear in the trace bytes and the consumer does not accept a stand-in, or in the crafted row's cases (`references/crafted.md` → *Crafted evidence traces*).
 
 Crafted traces are **synthetic**: the provenance says so, the hand-off report repeats it, and so must every report downstream that uses them.
+
+The brief's `Standards:` and `Method:` lines (`references/standards.md` → *The method*) shape the generator either way: a CVE pins the victim to an affected version (the NVD record's configurations or the vendor advisory), and the generator follows the documented steps the `Method:` line names (a CAPEC execution flow, an advisory's triggering request), with any departure said on that line.
 
 ## Expectations
 
@@ -113,6 +117,7 @@ Write `<lab>/expect.json` **before** generating: `run` and `craft` refuse a trac
 - Every trace is also checked for a readable file, Ethernet / Linux cooked / raw IP link type, and 1..`max_frames` frames.
 - A **benign** trace must assert that the protocol is present (`min` ≥ 1), not only that the attack is absent: an empty benign trace proves nothing.
 - Write the filters from the mission, never from what a trace happened to contain.
+- A claim the brief takes from a standard (the `Method:` line) names that source in its `"claim"`: `"claim": "CAPEC-49: one password guess after another for one account"`.
 - **Every claim in a `Traces:` line gets an expectation**, tagged with `"claim"`. An unchecked claim is how a trace ends up showing something else than its description. Map each kind of claim to a check:
 
   | Claim in the brief | Expectation |
@@ -149,7 +154,7 @@ sequenceDiagram
 
 <How it works: what the attacker sends, which protocol rule or weakness it abuses, and what that leads to.
 What a detector keys on: the messages, fields, counts or timing that set it apart from normal traffic; for a rule the caller named, what that rule matches (read its source when you have it) and its thresholds.
-How this lab produces it: server, client, any change from the real-world attack (e.g. cleartext instead of TLS).>
+How this lab produces it: the method of the brief's `Method:` line (which documented steps the generator follows), server, client, any change from the documented attack (e.g. cleartext instead of TLS).>
 
 ## <trace>.pcap
 Roles: <role> = <lab service or address>, ...   (only when needed: see below)
@@ -170,7 +175,7 @@ sequenceDiagram
 - **`Roles:` line**, the first line of a trace section, names who is who where the trace document cannot know it: a `--script` crafted trace (`Roles: attacker = 10.9.0.7, victim = 10.9.0.2, zombie = 10.9.0.5`), or a lab host other than `generator` and `victim`. Targets are lab service names or addresses as they appear in the trace (IPv4, IPv6, MAC). A MAC whose host also sends IP frames names that host's address, unless the MAC sends from several addresses or another MAC sends from the same one (ARP spoofing, forwarding): `doc` then warns, and the host is named by its IP address. Lab captures need none: the generator is the attacker in attack traces and the client otherwise, the victim service the victim or server. `doc` warns when roles had to be inferred, or a `Roles:` target is not in the trace.
 - A protocol capture describes the protocol instead: its messages and fields, and the cases the trace covers. Its parties are client and server.
 - One `## <trace>.pcap` section per trace, each with its own diagram. A continued lab adds sections and leaves the others unchanged.
-- References: link the primary sources first. That means the standard (RFC or 3GPP spec), the vulnerability record (NVD CVE page), the technique (MITRE ATT&CK, CWE, CAPEC), and the vendor or researcher write-up. For a detection rule, add the rule's own documentation if the caller gave it.
+- References: link the primary sources first. That means the standard (RFC or 3GPP spec), then **every entry of the brief's `Standards:` line** at its official page (NVD CVE page, CWE, CAPEC, MITRE ATT&CK: `references/standards.md` → *The catalogues*; `cyberlab doc` warns about an entry `## References` does not cite), then the advisory or write-up the `Method:` line follows. For a detection rule, add the rule's own documentation if the caller gave it.
 - Cite only what you know is real. When web access exists, open each link and check its content, not only its status. A 200 response can be a bot-check or home page, and PDFs have no title:
   - HTML page: its title or text names what you cite;
   - PDF or plain-text file: the fact you cite is in it;
@@ -208,6 +213,7 @@ A variant set fits one trace when the consumer wants all variants at once; split
 **A rule generator needs evidence for an FTP brute-force rule.** The caller states: FTP, failed logins in a time window, the rule must stay silent on a normal login.
 
 - Mission: "Produce an attack/benign pair of FTP logins against a real FTP server: ≥5 failed logins in the attack, one successful login in the benign". Scope: "FTP brute force against a real FTP server, for an mmt-security rule".
+- Standards: CWE-307, CAPEC-49 and ATT&CK T1110.001, each checked at its source; no CVE, since brute force is a generic technique. Method: CAPEC-49's execution flow with common passwords (`references/standards.md` → *Examples*).
 - Generator: lab (a time window needs real server delays).
 - Template: `ftp-bruteforce`; expectations as in the JSON above.
 - A week later the caller wants a slow brute force (one attempt every 20 s) to test the rule's window. Same scope → same lab: add `attack-slow.pcap` to the brief, an `attack-slow` mode to the generator, its expectations, and a `## Log` line; `attack.pcap` and `benign.pcap` stay untouched.
@@ -215,6 +221,6 @@ A variant set fits one trace when the consumer wants all variants at once; split
 
 **A protocol-plugin generator needs a capture of OCI-P on TCP 2208.** The caller states: the parent selector, the message types to exercise, that no public capture exists.
 
-- Mission: "Produce one capture of OCI-P requests and responses under `tcp:port=2208`".
+- Mission: "Produce one capture of OCI-P requests and responses under `tcp:port=2208`". Standards: `none — protocol capture, not an attack`; Method: the message formats the caller supplied.
 - Generator: crafted if no server implementation can be run (synthetic, said in the report), otherwise a lab with the implementation.
 - Expectations: `tcp.port == 2208 && tcp.len > 0` with `endpoints: 2`, plus `tcp.payload contains "<command name>"` for each message type the caller listed.

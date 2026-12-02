@@ -23,7 +23,7 @@ the attack has at least 5 failed logins from one client within 60 seconds,
 the benign trace has one successful login. Store the lab in ./labs/ftp-bruteforce.
 ```
 
-The agent builds a ProFTPD lab, captures both traces, checks that the attack really holds 5+ failed logins in 60 seconds and the benign trace holds one login, then reports who attacked whom and what was checked. For another attack or protocol: [Write your own prompt](#write-your-own-prompt).
+The agent maps the attack to its standards (CWE-307, CAPEC-49, ATT&CK T1110.001, each checked at its source), builds a ProFTPD lab that follows CAPEC-49's method, captures both traces, checks that the attack really holds 5+ failed logins in 60 seconds and the benign trace holds one login, then reports who attacked whom and what was checked. For another attack or protocol: [Write your own prompt](#write-your-own-prompt).
 
 ## Quick start
 
@@ -48,7 +48,7 @@ npx skills add https://github.com/montimage-projects/cyberlab --skill cyberlab -
 /cyberlab traces for an FTP brute-force rule: 5+ failed logins, and a normal login as benign
 ```
 
-**What you get back:** a lab directory where you choose: the agent asks, and defaults to the directory you invoked it from. Its `out/` holds the verified traces, e.g. `attack.pcap` and `benign.pcap`, each with a `.md` document and a `.provenance.json`, plus `verify.json`. Each document opens with who is who (the attacker's and the victim's IP addresses as captured) and draws the exchange as Mermaid diagrams. The agent ends with a short report: who attacked whom, the traces, what was checked, and what is still uncertain.
+**What you get back:** a lab directory where you choose: the agent asks, and defaults to the directory you invoked it from. Its `out/` holds the verified traces, e.g. `attack.pcap` and `benign.pcap`, each with a `.md` document and a `.provenance.json`, plus `verify.json`. Each document opens with who is who (the attacker's and the victim's IP addresses as captured), lists the attack's CVE, CWE, CAPEC and ATT&CK entries with links, and draws the exchange as Mermaid diagrams. The agent ends with a short report: who attacked whom, the traces, what was checked, and what is still uncertain.
 
 **4. Replay the traces with your own detector**, e.g. `snort -r out/attack.pcap` or `suricata -r out/attack.pcap`. The rule should fire on `attack.pcap` and stay silent on `benign.pcap`.
 
@@ -121,7 +121,8 @@ No IDS, DPI or SIEM goes into the lab. The consumer replays the traces with its 
 ```mermaid
 graph TD
     A["Preflight: docker + tools image, note the invocation directory"] --> B["Mission brief: one goal, traces, consumer; ask where to store the output"]
-    B --> C["Smallest generator: lab or crafted"]
+    B --> S["Standards: CVE, CWE, CAPEC, ATT&CK checked at their source; the documented method to follow"]
+    S --> C["Smallest generator: lab or crafted, following that method"]
     C --> D["expect.json: what each trace must show"]
     D --> E["Build lab from template + policy check; mechanism.md with diagrams"]
     E --> F["run / craft: capture, record each service's address, teardown, verify"]
@@ -129,7 +130,7 @@ graph TD
     G --> H["Hand-off report: who, traces, lab, evidence, uncertainty"]
 ```
 
-The agent follows these steps in [`skills/cyberlab/SKILL.md`](skills/cyberlab/SKILL.md) and ends with a hand-off report (Result, Who, Traces, Lab, Evidence, Uncertainty, Decision).
+The agent follows these steps in [`skills/cyberlab/SKILL.md`](skills/cyberlab/SKILL.md) and ends with a hand-off report (Result, Who, Standards, Traces, Lab, Evidence, Uncertainty, Decision).
 
 ## Lab topology
 
@@ -199,7 +200,8 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 | Isolation checked three times | Compose policy before start, running containers, and teardown |
 | Crafted traces | Real Ethernet/IP/TCP/UDP headers around your payload, labelled synthetic |
 | Stand-ins for IoC addresses | A rule keyed on known bad IP addresses gets a real lab capture: lab hosts hold fixed TEST-NET stand-ins, and each trace document maps them to the real addresses |
-| Attack mechanism | `mechanism.md` per lab: who is who, sequence diagrams, checked links to CVE, RFC, ATT&CK |
+| Standards | An attack's CVE, CWE, CAPEC and MITRE ATT&CK entries are extracted from the request, derived through the catalogues' cross-links and checked at their official source; they give the lab a documented method to follow, and every trace document lists them with links |
+| Attack mechanism | `mechanism.md` per lab: who is who, sequence diagrams, checked links to CVE, CWE, CAPEC, ATT&CK and RFC |
 | Who is who | Each trace document opens with the attacker, the victim and every other address, recorded from Docker while the lab ran |
 | Diagrams first | Mermaid diagrams of each trace: hosts, the exchange, traffic over time, protocol mix |
 | Output where you work | The agent asks where to store the lab; the default is the directory you invoked it from |
@@ -248,6 +250,7 @@ You (or a calling agent) say what the lab is for. The skill writes a one-goal mi
 - **Isolation checked three times:** an allowlist policy on the compose file before start, the running containers and networks, and the teardown (see [Safety](#safety)).
 - **Crafted traces when no implementation exists:** payloads behind real Ethernet/IP/TCP/UDP headers, written with no network and labelled synthetic.
 - **Stand-ins for IoC addresses:** for a rule keyed on known bad IP addresses, a lab can declare one subnet inside a TEST-NET range (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) and pin a stand-in address for each IoC, so the trace is a real lab capture instead of a crafted one. The brief's `Stand-ins:` line maps each stand-in to its IoC and the trace document shows it; the policy rejects any other subnet ([*Fake-WAN addresses*](skills/cyberlab/references/lab-authoring.md#fake-wan-addresses)).
+- **Standards and a documented method:** for an attack, the brief's `Standards:` line holds its CVE, CWE, CAPEC and MITRE ATT&CK entries: the IDs the request (or the rule) names, plus the ones derived through the catalogues' own cross-links (NVD → CWE → CAPEC → ATT&CK), each checked at its official source and written with its official name. The `Method:` line names the documented source the generator follows (a CAPEC execution flow, a CVE advisory), and a CVE pins the victim to an affected version. Every trace document shows them in a `## Standards` section with links ([`references/standards.md`](skills/cyberlab/references/standards.md)).
 - **Attack mechanism:** each lab has a `mechanism.md` that opens with who is who (attacker, victim, any other host), then shows how the attack (or protocol) works and what each trace holds as Mermaid sequence diagrams with short text, and links to the CVE, RFC, MITRE ATT&CK or vendor write-up. Every template ships one.
 - **Who is who, with addresses:** `cyberlab run` records the address Docker gave each lab service while the lab runs, so each trace document can say which IP address is the attacker and which the victim before any detail. Crafted traces name their addresses in `mechanism.md`.
 - **Provenance and reproduction:** each trace gets an `out/<trace>.provenance.json` (origin, frames, sha256, the exact command, images with registry digests, the service addresses, the sha256 of every lab file) and an `out/<trace>.md` that shows who is who, the exchange as diagrams, how the attack works, how it was generated and how someone else reproduces it.

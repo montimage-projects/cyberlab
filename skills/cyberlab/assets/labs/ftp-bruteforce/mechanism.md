@@ -57,3 +57,4 @@ One login with the right password, a file listing and `QUIT`. No `530` reply.
 - [RFC 959: File Transfer Protocol](https://www.rfc-editor.org/rfc/rfc959) — the `USER`/`PASS` commands and the `230`, `331` and `530` replies.
 - [MITRE ATT&CK T1110.001: Brute Force: Password Guessing](https://attack.mitre.org/techniques/T1110/001/) — the technique and how it is detected.
 - [CWE-307: Improper Restriction of Excessive Authentication Attempts](https://cwe.mitre.org/data/definitions/307.html) — the weakness the attack exploits.
+- [CAPEC-49: Password Brute Forcing](https://capec.mitre.org/data/definitions/49.html) — the attack pattern: its execution flow (try passwords for a known user, simplest first) is the method this lab follows; it names CWE-307 and maps to ATT&CK T1110.001.

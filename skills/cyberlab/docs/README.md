@@ -33,6 +33,7 @@ For another attack or protocol, fill in the template under [Usage](#usage).
 - Stand-ins for IoC addresses: a rule keyed on known bad IP addresses gets a real lab capture; lab hosts hold fixed TEST-NET stand-ins (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), and each trace document maps them to the real addresses.
 - Output where you work: the agent asks where to store the lab and its traces, and defaults to the directory you invoked it from.
 - Cleanup with confirmation: `cyberlab status` lists the images a lab built; the agent offers to remove them at the end of a mission (`cyberlab down <lab> --images`) and does so only after you say yes. Pulled images and the tools image are never removed.
+- Standards first: an attack's CVE, CWE, CAPEC and MITRE ATT&CK entries are taken from the request, derived through the catalogues' cross-links and checked at their official source; the documented method they point to (a CAPEC execution flow, a CVE advisory) is what the generator follows, and every trace document lists them with links.
 - Diagrams before text: every trace document opens with who is who (the attacker and the victim, with their IP addresses as captured) and draws the exchange, the traffic over time and the protocol mix as Mermaid diagrams; `mechanism.md` explains the attack with sequence diagrams.
 - Host needs only Docker (validated on macOS arm64 Docker Desktop and Ubuntu 24.04 arm64; Windows not yet run); crafted synthetic traces need no network at all.
 
@@ -44,6 +45,7 @@ For another attack or protocol, fill in the template under [Usage](#usage).
 | "Capture Redis traffic in both directions for my parser" | Build a protocol-capture lab with the real server and client |
 | "No implementation exists, here are the message bytes" | Craft a synthetic trace with `cyberlab craft`, labelled synthetic |
 | "Traces for a rule that matches these known bad IP addresses" | Build a fake-WAN lab with a TEST-NET stand-in pinned for each address, mapped in the trace documents |
+| "Traces for a Snort rule detecting CVE-2023-44487" | Keep the CVE, derive its CWE, CAPEC and ATT&CK entries, check each, follow the documented method, and list them in every trace document |
 | "Called by mmt-security-rule-generator / mmt-plugin-generator" | Derive the mission from the caller's request without questions |
 
 ## How It Works
@@ -51,7 +53,8 @@ For another attack or protocol, fill in the template under [Usage](#usage).
 ```mermaid
 graph TD
     A["Preflight: docker + tools image, note the invocation directory"] --> B["Mission brief: one goal, traces, consumer; ask where to store the output"]
-    B --> C["Smallest generator: lab or crafted"]
+    B --> S["Standards: CVE, CWE, CAPEC, ATT&CK checked at their source; the documented method to follow"]
+    S --> C["Smallest generator: lab or crafted, following that method"]
     C --> D["expect.json: what each trace must show"]
     D --> E["Build lab from template + policy check; mechanism.md with diagrams"]
     E --> F["run / craft: capture, record each service's address, teardown, verify"]
@@ -65,7 +68,8 @@ What one trace document shows, top to bottom:
 
 ```mermaid
 flowchart LR
-    W["Who is who<br/>attacker and victim addresses"] --> X["Exchange<br/>sequence diagram"]
+    W["Who is who<br/>attacker and victim addresses"] --> ST["Standards<br/>CVE, CWE, CAPEC, ATT&CK, method"]
+    ST --> X["Exchange<br/>sequence diagram"]
     X --> T["Traffic over time<br/>and protocol mix"]
     T --> M["Mechanism<br/>from mechanism.md"]
     M --> C["What was checked"]
@@ -104,8 +108,8 @@ With the skill installed, the request alone is enough, or the slash form in Clau
 | `scripts/trace_doc.py` | per-trace provenance and document (`out/<trace>.md`): who is who, Mermaid diagrams, checks, reproduction |
 | `assets/tools/` | the tools image (tcpdump, tshark, Python) |
 | `assets/labs/` | templates: ftp-bruteforce, h2c-rapid-reset, http-payloads, port-scan, protocol-capture |
-| `references/` | mission brief and expectations, lab authoring, crafted traces, safety |
+| `references/` | mission brief and expectations, standards (CVE, CWE, CAPEC, ATT&CK) and the method, lab authoring, crafted traces, safety |
 
 ## Output
 
-A lab directory, in the directory you invoked the skill from unless you name another, with `mission.md`, `mechanism.md` (who is who and Mermaid diagrams of the attack), `expect.json`, the lab files and `out/`: the traces, one `<trace>.md` document and one `<trace>.provenance.json` each (origin, images, service addresses, frames, sha256), the generator log and `verify.json`; plus a short hand-off report (Result, Who, Traces, Lab, Evidence, Uncertainty, Decision) that lists the lab's built images and offers to remove them.
+A lab directory, in the directory you invoked the skill from unless you name another, with `mission.md` (including the `Standards:` and `Method:` lines), `mechanism.md` (who is who and Mermaid diagrams of the attack), `expect.json`, the lab files and `out/`: the traces, one `<trace>.md` document and one `<trace>.provenance.json` each (origin, images, service addresses, frames, sha256), the generator log and `verify.json`; plus a short hand-off report (Result, Who, Standards, Traces, Lab, Evidence, Uncertainty, Decision) that lists the lab's built images and offers to remove them.

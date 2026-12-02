@@ -63,3 +63,8 @@ Normal requests from `payloads/benign.jsonl` to the same server, holding none of
 - [OWASP: Path Traversal](https://owasp.org/www-community/attacks/Path_Traversal)
 - [OWASP: XML External Entity (XXE) Processing](https://owasp.org/www-community/vulnerabilities/XML_External_Entity_(XXE)_Processing)
 - [MITRE ATT&CK T1190: Exploit Public-Facing Application](https://attack.mitre.org/techniques/T1190/) — the technique these attempts belong to.
+- [CWE-917: Improper Neutralization of Special Elements used in an Expression Language Statement](https://cwe.mitre.org/data/definitions/917.html) — the Log4Shell lookup (one of the weaknesses NVD lists for CVE-2021-44228).
+- [CWE-89: Improper Neutralization of Special Elements used in an SQL Command](https://cwe.mitre.org/data/definitions/89.html) and [CAPEC-66: SQL Injection](https://capec.mitre.org/data/definitions/66.html) — the SQL injection variant.
+- [CWE-22: Improper Limitation of a Pathname to a Restricted Directory](https://cwe.mitre.org/data/definitions/22.html) and [CAPEC-126: Path Traversal](https://capec.mitre.org/data/definitions/126.html) — the path traversal variant.
+- [CWE-611: Improper Restriction of XML External Entity Reference](https://cwe.mitre.org/data/definitions/611.html) and [CAPEC-221: Data Serialization External Entities Blowup](https://capec.mitre.org/data/definitions/221.html) — the XXE variant.
+- [CWE-78: Improper Neutralization of Special Elements used in an OS Command](https://cwe.mitre.org/data/definitions/78.html) and [CAPEC-88: OS Command Injection](https://capec.mitre.org/data/definitions/88.html) — the Shellshock variant (NVD lists CWE-78 for CVE-2014-6271).

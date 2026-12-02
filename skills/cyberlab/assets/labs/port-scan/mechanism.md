@@ -57,4 +57,5 @@ Five `GET /` requests to the web server on port 80, 0.5 s apart: one destination
 
 - [Nmap: TCP Connect Scan (-sT)](https://nmap.org/book/scan-methods-connect-scan.html) — how a connect scan works and what it leaves on the wire.
 - [MITRE ATT&CK T1046: Network Service Discovery](https://attack.mitre.org/techniques/T1046/) — the technique and how it is detected.
+- [CAPEC-301: TCP Connect Scan](https://capec.mitre.org/data/definitions/301.html) — the attack pattern this lab follows (a child of CAPEC-300 Port Scanning, which maps to ATT&CK T1046).
 - [RFC 9293: Transmission Control Protocol](https://www.rfc-editor.org/rfc/rfc9293) — the handshake, and the `RST` a closed port sends.
