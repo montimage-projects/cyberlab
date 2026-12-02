@@ -89,8 +89,8 @@ policy() { # <lab> [--runner]   (checks the model as `up` will see it: MODE/PCAP
   local lab="$1"; shift
   no_symlinks "$lab"
   local json; json="$(compose_json "$lab")" || die "docker compose config failed in $lab: $json" 2
-  printf '%s' "$json" | tools -- python3 /cyberlab/lab_policy.py --lab-dir "$(cd "$lab" && pwd)" \
-    --lab-dir "$(cd "$lab" && pwd -P)" --tools-image "$TOOLS" "$@"
+  printf '%s' "$json" | tools -v "$lab:/lab:ro" -- python3 /cyberlab/lab_policy.py --lab-dir "$(cd "$lab" && pwd)" \
+    --lab-dir "$(cd "$lab" && pwd -P)" --lab-mount /lab --tools-image "$TOOLS" "$@"
 }
 
 cmd_doctor() {

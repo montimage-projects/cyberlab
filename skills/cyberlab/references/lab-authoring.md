@@ -2,7 +2,7 @@
 
 Read this in Step 4 when the generator is a lab. Start from the closest template (`cyberlab templates`), change only what the mission needs, then run `cyberlab check <lab>` until it prints `RESULT PASS`.
 
-Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
+Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
 
 ## The contract
 
@@ -39,6 +39,24 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 5. `expect.json`: written from the mission before the first run (`references/mission.md`).
 6. `mechanism.md`: the template's explanation of the attack: who is who, a sequence diagram of the exchange, one diagram per trace, and references. Rewrite it, diagrams included, when the attack, server or variant changes (`references/mission.md` → *Mechanism*, *Mermaid diagrams*).
 7. Template leftovers: remove comments, config directives, modes and payload files that serve the template's attack and not this mission (e.g. brute-force delay settings in a lab that now does a bounce scan).
+
+## Source-built tool images
+
+When the tool has no distro package, keep the existing `build:` pattern — the build may download, the running lab still has no network — but make the upstream source part of the image's provenance:
+
+- pin the base image by digest (`FROM image:tag@sha256:…`);
+- fetch the source as a pinned archive with `ADD --checksum=sha256:<hash> <url> /src/`; do not hide the fetch in `RUN git clone`, `curl` or `wget` without a checksum;
+- label the exact upstream revision and repository when they are known: `LABEL org.opencontainers.image.revision=<commit>` and `org.opencontainers.image.source=<url>`;
+- note the tool's licence in the Dockerfile or `mechanism.md` when redistribution conditions matter.
+
+```dockerfile
+FROM debian:12-slim@sha256:<base-digest>
+ADD --checksum=sha256:<archive-hash> https://github.com/<org>/<tool>/archive/<commit>.tar.gz /src/
+LABEL org.opencontainers.image.revision="<commit>" \
+      org.opencontainers.image.source="https://github.com/<org>/<tool>"
+```
+
+`cyberlab check` warns when a remote `ADD` has no `--checksum`, and when a `RUN` fetches source while the Dockerfile pins no checksum. At generation the trace's provenance records those URLs, checksums and labels for each built service, and the trace document lists them under *How it was generated*.
 
 ## Fake-WAN addresses
 

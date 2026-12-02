@@ -33,6 +33,8 @@ import re
 import subprocess
 import sys
 
+import dockerfile_sources
+
 SKIP_DIRS = {"out", "__pycache__", ".git"}
 SKIP_FILES = {"mission.md", "mechanism.md", "expect.json", ".DS_Store"}
 PACKET_ROWS = 40
@@ -134,6 +136,44 @@ def dockerfile_froms(lab):
     return refs
 
 
+def build_dockerfile_path(lab, context, dockerfile, lab_host_dir=""):
+    """The Dockerfile of one resolved compose build inside this scan's lab mount, or ''."""
+    dockerfile = dockerfile or "Dockerfile"
+    if os.path.isabs(dockerfile):
+        if lab_host_dir and dockerfile_sources.within(dockerfile, lab_host_dir):
+            path = os.path.join(lab, os.path.relpath(dockerfile, lab_host_dir))
+        elif dockerfile_sources.within(dockerfile, lab):
+            path = dockerfile
+        else:
+            return ""
+    else:
+        if lab_host_dir:
+            rel = os.path.relpath(context, lab_host_dir)
+        elif dockerfile_sources.within(context, lab):
+            rel = os.path.relpath(context, lab)
+        else:
+            rel = context
+        if rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+            return ""
+        path = os.path.join(os.path.join(lab, rel), dockerfile)
+    path = os.path.normpath(path)
+    return path if dockerfile_sources.within(path, lab) else ""
+
+
+def source_build_facts(lab, context, dockerfile, lab_host_dir="", build_args=None):
+    """ADD-url and OCI-label facts of one built image's Dockerfile, when it can be read."""
+    path = build_dockerfile_path(lab, context, dockerfile, lab_host_dir)
+    parsed = dockerfile_sources.parse_dockerfile(path, dockerfile_sources.args_dict(build_args)) if path else None
+    if not parsed:
+        return {}
+    out = {}
+    if parsed["adds"]:
+        out["source_archives"] = parsed["adds"]
+    if parsed["labels"]:
+        out["source_labels"] = parsed["labels"]
+    return out
+
+
 def tool_versions():
     out = []
     for cmd in (["tshark", "--version"], ["tcpdump", "--version"], ["python3", "--version"]):
@@ -210,6 +250,8 @@ def cmd_provenance(a):
                 entry["build"] = os.path.relpath(ctxdir, ctx.get("lab_host_dir", ctxdir)) if ctx.get("lab_host_dir") else ctxdir
                 if b.get("dockerfile") and b["dockerfile"] != "Dockerfile":
                     entry["dockerfile"] = b["dockerfile"]
+                entry.update(source_build_facts(a.lab, ctxdir, b.get("dockerfile") or "Dockerfile",
+                                                ctx.get("lab_host_dir", ""), b.get("args")))
             for k in ("entrypoint", "command", "network_mode", "environment"):
                 if s.get(k):
                     entry[k] = s[k]
@@ -1269,6 +1311,27 @@ def render(lab, trace, mission, expect, verify, now, lab_name="", mech=None, row
             runs = f"`{md_cell(runs)}`" if runs else "the image's default command"
             extra = f" (network of `{sv['network_mode']}`)" if str(sv.get("network_mode", "")).startswith("service:") else ""
             L.append(f"| {sname} | {md_cell(img)} | {runs}{extra} |")
+        L.append("")
+    source_rows = []
+    for sname, sv in (services or {}).items():
+        archives = sv.get("source_archives") or []
+        labels = sv.get("source_labels") or {}
+        dockerfile = f"{sv.get('build')}/{sv.get('dockerfile', 'Dockerfile')}" if sv.get("build") else ""
+        revision = labels.get("org.opencontainers.image.revision", "—")
+        source = labels.get("org.opencontainers.image.source", "—")
+        if archives:
+            for arch in archives:
+                checksum = arch.get("checksum") or "**missing**"
+                source_rows.append((sname, dockerfile, arch.get("url", ""), checksum, revision, source))
+        elif labels:
+            source_rows.append((sname, dockerfile, "—", "—", revision, source))
+    if source_rows:
+        L.append("Source-build inputs recorded from the built images' Dockerfiles:")
+        L.append("")
+        L.append("| Service | Dockerfile | ADD URL | --checksum | image.revision | image.source |")
+        L.append("|---|---|---|---|---|---|")
+        for sname, dockerfile, url, checksum, revision, source in source_rows:
+            L.append(f"| {sname} | `{md_cell(dockerfile)}` | {md_cell(url)} | `{md_cell(checksum)}` | {md_cell(revision)} | {md_cell(source)} |")
         L.append("")
     details = prov.get("image_details") or []
     bases = prov.get("base_images") or []
