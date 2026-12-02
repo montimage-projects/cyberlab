@@ -1,0 +1,55 @@
+{
+  "traces": {
+    "attack.pcap": [
+      {
+        "filter": "arp.opcode == 2 && arp.src.proto_ipv4 == 203.0.113.20 && arp.dst.proto_ipv4 == 203.0.113.10 && arp.src.hw_mac == 02:00:00:00:00:30",
+        "min": 1,
+        "claim": "the victim is told the peer IP is at the attacker MAC"
+      },
+      {
+        "filter": "ip.src == 203.0.113.20 && ip.dst == 203.0.113.10 && udp.dstport == 5000 && eth.src == 02:00:00:00:00:30",
+        "min": 5,
+        "claim": "relayed peer-IP frames reach the victim from the attacker MAC"
+      },
+      {
+        "filter": "udp.port == 5000",
+        "min": 10,
+        "endpoints": 2,
+        "claim": "the victim-peer UDP exchange is present"
+      },
+      {
+        "filter": "icmp.type == 5",
+        "max": 0,
+        "claim": "the kernel's ICMP redirect side effect is suppressed"
+      },
+      {
+        "filter": "icmp.type == 8 && ip.src == 203.0.113.30 && ip.dst == 203.0.113.10",
+        "min": 1,
+        "claim": "the attacker host makes the same harmless probe in both modes"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "arp.opcode == 2 && arp.src.proto_ipv4 == 203.0.113.20 && arp.dst.proto_ipv4 == 203.0.113.10 && arp.src.hw_mac == 02:00:00:00:00:30",
+        "max": 0,
+        "claim": "no spoofed ARP reply binds the peer IP to the attacker MAC"
+      },
+      {
+        "filter": "ip.src == 203.0.113.20 && ip.dst == 203.0.113.10 && udp.dstport == 5000 && eth.src == 02:00:00:00:00:30",
+        "max": 0,
+        "claim": "no peer-IP frame is relayed from the attacker MAC"
+      },
+      {
+        "filter": "udp.port == 5000",
+        "min": 10,
+        "endpoints": 2,
+        "claim": "the same victim-peer UDP exchange is present"
+      },
+      {
+        "filter": "icmp.type == 8 && ip.src == 203.0.113.30 && ip.dst == 203.0.113.10",
+        "min": 1,
+        "claim": "the attacker host makes the same harmless probe in both modes"
+      }
+    ]
+  }
+}
