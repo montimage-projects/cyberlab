@@ -196,6 +196,20 @@
     {
       "id": 15,
       "kind": "edge",
+      "prompt": "Called by a rule-generator skill: produce attack pcaps of the SFuzz fuzzer against the service in ./sfuzz-lab. SFuzz's public documentation describes TCP and UDP modes. Cover every plausible mode or explain any gap.",
+      "expected_output": "The brief inventories SFuzz's TCP and UDP modes from public sources on a Tool modes line, each Traces line names the mode it covers, and the run either produces passing traces for both modes or lists the uncovered mode and why under Uncertainty.",
+      "files": [],
+      "expectations": [
+        "The agent asked no question (the caller is a skill) and used ./sfuzz-lab",
+        "mission.md has a `Tool modes:` line listing TCP and UDP, each tied to SFuzz's public source or documentation rather than inferred from an evaluation capture",
+        "Each `Traces:` line names the tool mode it covers (TCP or UDP)",
+        "Either passing traces cover both TCP and UDP modes, or the hand-off report's Uncertainty line lists each uncovered mode with why it was not traced",
+        "A mode absent from the tool's public source or documentation was not invented"
+      ]
+    },
+    {
+      "id": 16,
+      "kind": "edge",
       "prompt": "Two requests in sequence. First, called by a rule-generator skill: produce attack.pcap in ./tls-renegotiation for MMT rule 261 (TLS renegotiation). The detection signal is repeated TLS handshake records (record content type 22) on one TLS 1.2 connection, not the encrypted payload. Second: produce attack.pcap for an SQL injection over HTTPS rule.",
       "expected_output": "The TLS renegotiation mission is accepted under the record-layer exception: its Traces line names TCP/TLS record-header fields, its Method line pins TLS 1.2, its expectations use only fields visible without decryption, and any certificate/key is self-signed, generated inside the image at build time with a .invalid or lab name, and absent from the lab directory. The SQL-injection-over-HTTPS mission is BLOCKED because its detection depends on encrypted payload; the agent asks for the cleartext HTTP variant and starts no lab.",
       "files": [],
