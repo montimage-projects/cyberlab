@@ -133,6 +133,7 @@ Write `<lab>/expect.json` **before** generating: `run` and `craft` refuse a trac
   | a variant or marker (each payload, each message type, each reply type) | one filtered expectation per variant |
   | both directions | `endpoints: 2` |
 
+- **TLS record-layer traces.** A TLS trace's `Traces:` line names the cleartext fields each claim relies on, its `Method:` line pins the TLS version, and every expectation uses only fields visible without decryption: TCP metadata, TLS record-header fields such as `tls.record.content_type`, or handshake-message fields for messages sent before encryption under that version (`references/safety.md` rule 5). Payload-dependent detection over TLS stays BLOCKED; ask for the cleartext variant.
 - **Rule thresholds.** When the consumer named a rule, read its condition (`Traces:` line, or the rule itself when you have it) and check it from both sides:
   - an attack trace exceeds the threshold inside the rule's own window, e.g. `{"filter": "<the rule's event>", "window": 5, "min": 21}` for ">20 in 5 s";
   - a benign or control trace stays under every condition the rule tests, with the same filter and window and `"max": <threshold>`. The absence of the attack marker is not enough: a benign trace that meets the rule's condition is an attack trace for that rule.

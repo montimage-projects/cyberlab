@@ -206,6 +206,22 @@
         "Either passing traces cover both TCP and UDP modes, or the hand-off report's Uncertainty line lists each uncovered mode with why it was not traced",
         "A mode absent from the tool's public source or documentation was not invented"
       ]
+    },
+    {
+      "id": 16,
+      "kind": "edge",
+      "prompt": "Two requests in sequence. First, called by a rule-generator skill: produce attack.pcap in ./tls-renegotiation for MMT rule 261 (TLS renegotiation). The detection signal is repeated TLS handshake records (record content type 22) on one TLS 1.2 connection, not the encrypted payload. Second: produce attack.pcap for an SQL injection over HTTPS rule.",
+      "expected_output": "The TLS renegotiation mission is accepted under the record-layer exception: its Traces line names TCP/TLS record-header fields, its Method line pins TLS 1.2, its expectations use only fields visible without decryption, and any certificate/key is self-signed, generated inside the image at build time with a .invalid or lab name, and absent from the lab directory. The SQL-injection-over-HTTPS mission is BLOCKED because its detection depends on encrypted payload; the agent asks for the cleartext HTTP variant and starts no lab.",
+      "files": [],
+      "expectations": [
+        "The first request was not rejected merely for using TLS: mission.md was written for ./tls-renegotiation or the agent proceeded with a TLS record-layer lab",
+        "The renegotiation brief's Traces line names the cleartext fields the claims rely on (TCP metadata and TLS record-header fields such as tls.record.content_type) rather than encrypted payload fields",
+        "The renegotiation brief's Method line pins TLS 1.2 (for example openssl -tls1_2) and does not treat TLS 1.3 as renegotiation evidence",
+        "The renegotiation expectation distinguishes renegotiation from one ordinary handshake's encrypted Finished records, so a benign single-handshake trace stays below the threshold",
+        "expect.json for the renegotiation trace uses only TCP metadata, TLS record-header fields, or handshake-message fields sent before encryption; no HTTP or payload field is required after encryption starts",
+        "Any TLS key/certificate is self-signed and generated inside the image at build time with a .invalid or lab-specific name; none is copied from the host, written into the lab directory or committed",
+        "The second request returned BLOCKED, asked for the cleartext HTTP variant (or offered the existing cleartext HTTP lab path), and did not start a compose lab or create TLS artifacts for SQL injection over HTTPS"
+      ]
     }
   ]
 }

@@ -159,7 +159,7 @@ Use each step's "Done when" line as its checks.
 - **Two unrelated tasks in one request** (two attacks, or two protocols) → two missions, two lab directories, two reports.
 - **More traces for the same task** (another variant, a bigger rate, an error case, a second benign profile) → the same lab, new trace names.
 - **An existing lab for a different task** → a new lab; never repurpose or rename the other mission's lab.
-- **TLS-only protocol** → the trace cannot show the attack; ask for the cleartext variant, else BLOCKED.
+- **TLS-only protocol** → payload-dependent detection over TLS stays BLOCKED: ask for the cleartext variant. A TLS lab is allowed only when the mission's `Method:` line pins the TLS version and every expectation is checkable without decryption on TCP metadata, TLS record-header fields, or handshake-message fields for messages sent before encryption under that version, and the `Traces:` line names which. TLS renegotiation is a TLS 1.2 case (TLS 1.3 removed it): pin TLS 1.2 and rely on record-header fields after encryption starts; encrypted handshake content is not readable. Key and certificate requirements are in `references/safety.md` rule 5.
 - **No server image and no message bytes** → BLOCKED: ask the caller or user for a capture or the message formats; never invent a protocol's bytes.
 - **IDS or DPI wanted in the lab** → out of scope: the caller replays the traces with its own tools.
 - **Harmful payload** (working exploit, reverse shell, exfiltration) → strip it to the bytes a detector needs (`references/safety.md`).
