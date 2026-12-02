@@ -36,6 +36,8 @@ import json
 import os
 import sys
 
+import dockerfile_sources
+
 TOP_KEYS = {"name", "services", "networks", "volumes"}
 NET_KEYS = {"name", "driver", "internal", "ipam", "labels", "driver_opts"}
 INHIBIT = "com.docker.network.bridge.inhibit_ipv4"
@@ -123,6 +125,38 @@ def check_ipam(ipam):
     return problems, (None if problems else subnet)
 
 
+def build_dockerfile(context, dockerfile, roots, lab_mount=""):
+    """Best path to a build's Dockerfile, direct on the host or through the read-only lab mount."""
+    dockerfile = dockerfile or "Dockerfile"
+    candidates = []
+    def at(base):
+        return os.path.normpath(dockerfile if os.path.isabs(dockerfile) else os.path.join(base, dockerfile))
+    candidates.append(at(context))
+    if lab_mount:
+        for root in roots:
+            if inside(context, [root]):
+                candidates.append(at(os.path.join(lab_mount, os.path.relpath(context, root))))
+            if os.path.isabs(dockerfile) and inside(dockerfile, [root]):
+                candidates.append(os.path.normpath(os.path.join(lab_mount, os.path.relpath(dockerfile, root))))
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return candidates[0]
+
+
+def warn_source_build(name, dockerfile, r, build_args=None):
+    parsed = dockerfile_sources.parse_dockerfile(dockerfile, dockerfile_sources.args_dict(build_args))
+    if not parsed:
+        r.warn(f"service {name}", f"build Dockerfile {dockerfile} is missing or unreadable, so source-fetch pinning was not checked")
+        return
+    for add in parsed["adds"]:
+        if not add.get("checksum"):
+            r.warn(f"service {name}", f"Dockerfile line {add['line']} has ADD {add['url']} without --checksum; use ADD --checksum=sha256:<hash> so provenance can pin the source archive")
+    if not parsed["has_checksum"]:
+        for fetch in parsed["run_fetches"]:
+            r.warn(f"service {name}", f"Dockerfile line {fetch['line']} RUN fetches with {fetch['tool']} but the Dockerfile pins no checksum; use ADD --checksum=sha256:<hash> for a pinned archive instead")
+
+
 def check_service(name, svc, ctx, r):
     where = f"service {name}"
     before = r.failed
@@ -165,6 +199,15 @@ def check_service(name, svc, ctx, r):
         if not inside(b.get("context", ""), ctx["roots"]):
             r.fail(where, f"build context {b.get('context')} is outside the lab directory",
                    "put the generator's Dockerfile in a folder of the lab")
+        else:
+            df = b.get("dockerfile") or "Dockerfile"
+            host_df = os.path.normpath(df if os.path.isabs(df) else os.path.join(b.get("context", ""), df))
+            if not inside(host_df, ctx["roots"]):
+                r.fail(where, f"build dockerfile {df} is outside the lab directory",
+                       "keep the Dockerfile inside the lab so its source pinning can be checked and recorded")
+            else:
+                warn_source_build(name, build_dockerfile(b.get("context", ""), df,
+                                                         ctx["roots"], ctx.get("lab_mount", "")), r, b.get("args"))
     for vol in svc.get("volumes") or []:
         src, tgt, typ = str(vol.get("source") or ""), str(vol.get("target") or ""), vol.get("type")
         if set(vol) - MOUNT_KEYS:
@@ -226,6 +269,7 @@ def main():
     ap.add_argument("--lab-dir", action="append", required=True, help="absolute lab directory (repeat for an alias)")
     ap.add_argument("--runner", action="store_true", help="also check the generator/capture contract")
     ap.add_argument("--tools-image", default="", help="image the capture service must use")
+    ap.add_argument("--lab-mount", default="", help="path where the lab directory is mounted inside this container")
     ap.add_argument("--config", help="read the compose JSON from this file instead of stdin")
     a = ap.parse_args()
     roots = [os.path.normpath(d) for d in a.lab_dir]
@@ -288,7 +332,7 @@ def main():
     if not services:
         r.fail("services", "none declared", "add victim, generator and capture services")
     ctx = {"services": set(services), "networks": set(networks), "volumes": set(volumes), "roots": roots,
-           "subnets": subnets}
+           "subnets": subnets, "lab_mount": a.lab_mount}
     for s, spec in services.items():
         spec = spec or {}
         check_service(s, spec, ctx, r)
