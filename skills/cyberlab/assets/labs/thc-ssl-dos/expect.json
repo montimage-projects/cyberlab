@@ -1,0 +1,63 @@
+{
+  "max_frames": 40000,
+  "traces": {
+    "attack.pcap": [
+      {
+        "filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport == 443",
+        "distinct": "tcp.stream",
+        "min": 8,
+        "claim": "thc-ssl-dos -l 8 holds 8 parallel TCP connections to the victim (TCP metadata)"
+      },
+      {
+        "filter": "tls.record.content_type == 22",
+        "distinct": "tcp.stream",
+        "min": 8,
+        "max": 8,
+        "claim": "all 8 parallel connections carry TLS 1.2 handshake records (record-header field)"
+      },
+      {
+        "filter": "tls.record.content_type == 22",
+        "count_field": "tls.record.content_type",
+        "count_value": "22",
+        "per": "tcp.stream",
+        "min": 20,
+        "claim": "every connection exceeds the ~9 records of one TLS 1.2 handshake: client-initiated renegotiation (record-header field)"
+      },
+      {
+        "filter": "tls.record",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "TLS records flow in both directions (record header)"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "tls.record.content_type == 22",
+        "distinct": "tcp.stream",
+        "min": 4,
+        "max": 4,
+        "claim": "four ordinary TLS 1.2 sessions, one connection each (record-header field)"
+      },
+      {
+        "filter": "tls.record.content_type == 22",
+        "count_field": "tls.record.content_type",
+        "count_value": "22",
+        "per": "tcp.stream",
+        "min": 4,
+        "max": 14,
+        "claim": "each session is a single handshake: no renegotiation (record-header field)"
+      },
+      {
+        "filter": "tls.record.content_type == 23",
+        "min": 4,
+        "claim": "ordinary requests and responses carried as application-data records (record-header field)"
+      },
+      {
+        "filter": "tls.record",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "TLS records flow in both directions (record header)"
+      }
+    ]
+  }
+}

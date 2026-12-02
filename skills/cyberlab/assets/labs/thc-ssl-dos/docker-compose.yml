@@ -1,0 +1,31 @@
+# summary: the real THC-SSL-DOS 1.4 binary (pinned source build) renegotiating TLS 1.2 against an
+# openssl s_server pool that accepts client-initiated renegotiation, vs ordinary s_client sessions
+# Run: cyberlab run <lab> attack ; cyberlab run <lab> benign
+# Set CYBERLAB_PROJECT_SUFFIX=issue37-thc-ssl-dos for parallel test runs. PEERS, ATTACK_SECONDS and
+# BENIGN_SESSIONS cap the connection count and duration so the capture drops 0 packets.
+name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-thc-ssl-dos}
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+services:
+  victim:
+    build: ./victim-image
+    networks: [lab]
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-attack}.pcap arp or tcp port 443
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-attack}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./generator-image
+    networks: [lab]
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      MODE: ${MODE:-attack}
+      PEERS: ${PEERS:-8}
+      ATTACK_SECONDS: ${ATTACK_SECONDS:-12}
+      BENIGN_SESSIONS: ${BENIGN_SESSIONS:-4}
