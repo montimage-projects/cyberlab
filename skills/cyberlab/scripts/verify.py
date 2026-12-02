@@ -268,7 +268,7 @@ def main():
             if rel is not None and rel not in RELATIONS:
                 res(False, f"'{flt}': unsupported relation '{rel}' (supported: {', '.join(sorted(RELATIONS))})")
                 continue
-            rows, terr = matches(path, flt, cf, cv, dist, rel)
+            rows, terr = matches(path, flt, cf, cv, dist, rel) if rel else matches(path, flt, cf, cv, dist)
             if terr:
                 res(False, f"tshark rejects filter '{flt}': {terr}")
                 continue
