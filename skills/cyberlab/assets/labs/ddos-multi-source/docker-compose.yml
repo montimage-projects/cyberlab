@@ -1,0 +1,189 @@
+# summary: 10-source low-rate HTTP connection flood against an nginx victim; one gating generator waits for every attacker
+# Run: cyberlab run <lab> attack ; cyberlab run <lab> benign
+# A per-source rate/jitter DDoS: attacker-1..attacker-10 each open ATTACK_RATE*ATTACK_SECONDS TCP
+# connections/s to the victim; the generator gates the run by waiting for every attacker's done-file.
+# Knobs: ATTACKERS (active sources, <=10), ATTACK_RATE (conn/s per source), JITTER (inter-arrival only),
+# ATTACK_SECONDS. CIC-IDS2018 per-source rates (7.7-33 conn/s) are DESIGN TARGETS only; any US26 re-run
+# is reported post-hoc. Set CYBERLAB_PROJECT_SUFFIX for parallel runs.
+name: cyberlab-ddos-multi-source
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 198.51.100.0/27 } ] }   # RFC 5737 TEST-NET stand-in range, 32-aligned
+volumes:
+  coord: {}   # shared done/failure markers between the attackers and the gating generator
+services:
+  victim:
+    image: nginx:1.27-alpine
+    networks: { lab: { ipv4_address: 198.51.100.2 } }
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-attack}.pcap tcp port 80 or icmp
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-attack}.pcap"], interval: 1s, retries: 30 }
+  generator:   # the gating coordinator: opens NO TCP to the victim, waits for every attacker's done-file
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.3 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKER_COUNT: "${ATTACKER_COUNT:-10}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py coordinate ${MODE:-attack} ${ATTACKER_COUNT:-10}
+  attacker-1:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.10 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-1 1
+  attacker-2:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.11 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-2 2
+  attacker-3:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.12 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-3 3
+  attacker-4:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.13 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-4 4
+  attacker-5:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.14 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-5 5
+  attacker-6:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.15 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-6 6
+  attacker-7:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.16 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-7 7
+  attacker-8:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.17 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-8 8
+  attacker-9:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.18 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-9 9
+  attacker-10:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 198.51.100.19 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      ATTACKERS: "${ATTACKERS:-10}"
+      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      JITTER: "${JITTER:-0.3}"
+      ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
+    volumes:
+      - ./flood.py:/lab/flood.py:ro
+      - coord:/coord
+    command: python /lab/flood.py source ${MODE:-attack} victim attacker-10 10
