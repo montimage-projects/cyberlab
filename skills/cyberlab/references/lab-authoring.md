@@ -15,6 +15,7 @@ Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting]
 | `victim` | the server under test, on the lab network |
 | `capture` | `image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}`, `network_mode: "service:victim"`, `tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP}.pcap <bpf>`, healthcheck `test -s /cap/${PCAP}.pcap` (the trace stays inside the container until `run` copies it to `out/`) |
 | `generator` | the client/attacker; reads `${MODE}`, `depends_on` capture `service_healthy`, sleeps ~2 s, does its work, **exits 0** on success and non-zero on failure |
+| source services (optional) | a multi-source mission adds `attacker-1` ... `attacker-N` (or `client-a`, `client-b`) pinned to distinct addresses, each reading a per-source rate/jitter from env (`ATTACK_RATE`, `JITTER`, `ATTACK_SECONDS`); the single `generator` coordinates them (waits for every source's done-file on a shared volume) and sends nothing, so the run still gates on one service |
 
 `run` checks the policy, starts the lab, records the address Docker gave each service (`NOTE address generator=…, victim=…`: they change on every run), checks the running containers and network, waits for `generator` (`CYBERLAB_TIMEOUT`, default 300 s), waits 2 s for libpcap to flush, stops `capture` and fails if tcpdump reports any packet dropped by the kernel, tears everything down, checks nothing is left, writes `out/<mode>.pcap`, `out/<mode>.provenance.json` (command, `MODE`/`PCAP`, resolved services and their addresses, image IDs and registry digests, Dockerfile base images, sha256 of every lab file, tool and Docker versions) and `out/<mode>.generator.log`, verifies the trace against `expect.json`, then writes `out/<mode>.md`, the trace's document: it opens with who is who (each address, its role and lab service) and draws the exchange as Mermaid diagrams.
 
@@ -34,6 +35,7 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | `port-scan` | attack, benign | stdlib socket scan; capture of all TCP |
 | `protocol-capture` | capture | a protocol's own server and client (Redis example) exercising every message type |
 | `saddam-ssdp` | attack, benign | pinned-source Saddam generator on Python 2.7; SSDP reflector, spoofing and amplification-ratio expectation |
+| `ddos-multi-source` | attack, benign | 10 pinned attacker sources flood one nginx victim at a per-source rate with jitter; one gating generator waits for every source |
 
 ## Adapting a template
 
