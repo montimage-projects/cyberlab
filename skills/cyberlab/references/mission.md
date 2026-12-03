@@ -2,7 +2,7 @@
 
 Read this in Steps 1–3. A **mission** is one task: one protocol or one attack, for one consumer. It has one lab directory and as many trace files as the task needs. Everything in the lab exists for that task; anything else is left out. Later requests on the same task add traces to the same lab.
 
-Contents: [The brief](#the-brief) · [One task per lab](#one-task-per-lab) · [Output location](#output-location) · [Continue or start](#continue-or-start) · [Choose the generator](#choose-the-generator) · [Expectations](#expectations) · [Mechanism](#mechanism) · [Mermaid diagrams](#mermaid-diagrams) · [Mission shapes](#mission-shapes) · [Examples](#examples)
+Contents: [The brief](#the-brief) · [One task per lab](#one-task-per-lab) · [Output location](#output-location) · [Continue or start](#continue-or-start) · [Choose the generator](#choose-the-generator) · [Expectations](#expectations) · [Mechanism](#mechanism) · [Mermaid diagrams](#mermaid-diagrams) · [Mission shapes](#mission-shapes) · [Benign scenario library](#benign-scenario-library) · [Examples](#examples)
 
 ## The brief
 
@@ -137,7 +137,7 @@ Write `<lab>/expect.json` **before** generating: `run` and `craft` refuse a trac
 - **TLS record-layer traces.** A TLS trace's `Traces:` line names the cleartext fields each claim relies on, its `Method:` line pins the TLS version, and every expectation uses only fields visible without decryption: TCP metadata, TLS record-header fields such as `tls.record.content_type`, or handshake-message fields for messages sent before encryption under that version (`references/safety.md` rule 5). Payload-dependent detection over TLS stays BLOCKED; ask for the cleartext variant.
 - **Rule thresholds.** When the consumer named a rule, read its condition (`Traces:` line, or the rule itself when you have it) and check it from both sides:
   - an attack trace exceeds the threshold inside the rule's own window, e.g. `{"filter": "<the rule's event>", "window": 5, "min": 21}` for ">20 in 5 s";
-  - a benign or control trace stays under every condition the rule tests, with the same filter and window and `"max": <threshold>`. The absence of the attack marker is not enough: a benign trace that meets the rule's condition is an attack trace for that rule.
+  - the mission's own benign or control trace (`benign.pcap` and its variants, from the same server) stays under every condition the rule tests, with the same filter and window and `"max": <threshold>`. The absence of the attack marker is not enough: a benign trace that meets the rule's condition is an attack trace for that rule. The shared benign scenario traces are not bound by this: they prove a benign behaviour and may cross a third-party rule's threshold ([Benign scenario library](#benign-scenario-library)).
   - If the rule's logic would match a benign trace whatever the traffic (a check on a field normal traffic always has), keep the trace, write `max` for what the trace really is, and report the rule's limit under Uncertainty.
 - Check that a filter compiles and selects what you mean before relying on it (`$` followed by `{` starts a tshark macro: match `jndi:` instead of `${jndi:`; presence-flag fields such as `tcp.options.sack_perm` never equal 1, so test them bare; a filter like `ip.dst != ip.src` matches every frame): an expectation that matches nothing proves nothing (`max: 0` on a misspelt field always passes). Unknown keys fail the check.
 - Check that a dissector and its fields exist before using them: `docker run --rm --network none cyberlab/tools:local tshark -G protocols | grep -i <proto>` (or `-G fields`). Reading the field list touches no trace.
@@ -206,11 +206,12 @@ Every document a mission produces explains with diagrams first. `mechanism.md` c
 
 | Shape | Traces | Default expectations |
 |---|---|---|
-| **Attack pair** (detection rule) | `attack.pcap`, `benign.pcap` from the same server | attack: the attack messages with a minimum count (and `window` above the rule's threshold), both endpoints; benign: the protocol present with both endpoints, the attack marker `max: 0`, and the rule's event under its threshold in the same `window` |
+| **Attack pair** (detection rule) | `attack.pcap`, `benign.pcap` from the same server, plus the default benign set from the shared benign scenario library | attack: the attack messages with a minimum count (and `window` above the rule's threshold), both endpoints; benign: the protocol present with both endpoints, the attack marker `max: 0`, and the rule's event under its threshold in the same `window`; the default benign set keeps the library's own expectations |
 | **Baseline then deviation** (learn-then-detect rule) | `attack.pcap` (or the deviation's name) and a benign twin from the same hosts | both: positive baseline evidence in the first T seconds; deviation: `max: 0` with `frame.time_relative < T` and `min` ≥ 1 with `frame.time_relative >= T`; benign twin: baseline present after T and deviation `max: 0` for the whole trace |
 | **Protocol capture** (parser/plugin) | `capture.pcap` | the protocol's payload frames under its parent, `endpoints: 2` (both directions), each message type the consumer named, `max_frames` 10000 |
 | **Variant set** (one attack, several encodings) | `attack.pcap` holding every variant, `benign.pcap` | one expectation per variant marker |
 | **Growing set** (a reused lab) | the traces above plus one per later request: `attack-<variant>.pcap`, `benign-<profile>.pcap`, `capture-<case>.pcap` | each new trace gets its own entry; existing entries stay as they are |
+| **Benign scenario library (shared)** (false-positive evidence for any attack mission) | one trace per scenario from the `benign-noise` template: `win-keepalive.pcap`, `tls-retry-reset.pcap`, `browser-cdn-burst.pcap`, `dns.pcap`, `rdp.pcap`, `smb.pcap`, `internet-scan.pcap` | each trace proves its benign behaviour (the scenario's messages with a minimum count, the server's replies, a subnet guard), never that a rule stays under its threshold |
 | **Multi-source topology** (many sources, per-source rate) | `attack.pcap` with N pinned source services, `benign.pcap` single-source | attack: `per: ip.src` with `min` K and `endpoints: N`, a `distinct: ip.src` `min: N` guard, and a subnet guard `max: 0` for any ip.src outside the lab subnet; benign: a single-source positive and `distinct: ip.src` at most 1 |
 
 A variant set fits one trace when the consumer wants all variants at once; split them into one trace per variant when the consumer tests them separately.
@@ -218,6 +219,27 @@ A variant set fits one trace when the consumer wants all variants at once; split
 For **multi-source topology**, add N source services (`attacker-1` … `attacker-N`) alongside the single gating `generator` the run waits on, each pinned to a distinct address in the lab subnet (size the subnet for N hosts: a `/27` holds 30). Set the per-source rate and jitter through env (`ATTACK_RATE`, `JITTER`, `ATTACK_SECONDS`), so each source opens K = `ATTACK_RATE`×`ATTACK_SECONDS` connections with jitter applied only to the inter-arrival spacing and never to K, and `ATTACKERS` caps how many sources send so the count is a runtime knob. The `generator` coordinates the sources — waiting for every one via done-files on a shared volume — and opens no traffic itself, so the run still gates on one service while the flood comes from N sources. The provenance records the topology (source count and addresses) and the measured per-source rate read back from the pcap. Real per-source rates from a public dataset are design targets only; never tune a threshold on an evaluation capture, and report any re-run against one as post-hoc.
 
 For **baseline then deviation**, state the learning-window length T on each `Traces:` line and check that exact boundary in `expect.json` with `frame.time_relative`: positive baseline evidence before T, the deviation absent before T and present after it, and a benign twin whose baseline continues after T without the deviation. When the deviation is a rate, use the same `window` width on both sides of the pair so the rate comparison is meaningful.
+
+## Benign scenario library
+
+Tidy benign traces let a rule look silent in the lab and then false-alarm on real traffic (montimage-projects/security-rule-generator#91: TCP keep-alives on idle web connections, HTTPS retries answered by resets, internet RDP and SMB scanning). The `benign-noise` template holds the noise real networks carry, one mode per scenario, and every attack mission attaches it as its **default benign set**.
+
+- **One shared lab, reused.** The benign scenario library is its own mission: run `cyberlab new <dir> --from benign-noise` once, then `cyberlab run <dir> <mode>` for each of the seven modes. Attack missions reference its traces by path (`<dir>/out/<scenario>.pcap`, with its `.provenance.json` and the lab's `out/verify.json`); they are never copied into the attack lab, which keeps one task per lab. Reuse the lab while its traces still verify; regenerate a trace only when the template changes.
+- **The mission's own benign trace stays.** `benign.pcap` from the attack lab's server is still required and still meets the *Rule thresholds* rule above. The scenario traces are extra benign evidence across protocols.
+- **Attached, by default.** Every scenario not excluded for the rule's attack class (table below) is passed to the consumer as an extra benign trace (`test_rule.sh --benign`), and the rule must raise 0 alerts on it: the point of the library is rules that stay silent on this traffic.
+- **Excluded, reported only.** A scenario whose traffic is the rule's own signal cannot gate it (a port-scan rule must fire on scan noise). Pass an excluded scenario as a reported, non-gating trace (for example `test_rule.sh --extra` where the consumer's script has it) and name it in the hand-off under Uncertainty.
+
+| Scenario | Exclude it for rules on |
+|---|---|
+| `win-keepalive` | HTTP keep-alive or slow-HTTP behaviour (slowloris-style idle connections) |
+| `tls-retry-reset` | reset bursts: port scans (T1046) and RST-based DoS |
+| `browser-cdn-burst` | HTTP floods and connection-rate limits on web servers |
+| `dns` | DNS |
+| `rdp` | RDP |
+| `smb` | SMB |
+| `internet-scan` | port and network scans (T1046) |
+
+Every scenario default comes from an OS, browser or protocol source cited in the template's `mechanism.md`; none is tuned on the US26/CIC-IDS2018 evaluation captures, and any re-run of the #91 rules over these traces is reported as post-hoc. The template pins its addresses (`198.51.100.160/28` as HOME_NET, the internet sources in `198.51.100.176/28`): a consumer whose rule uses `HOME_NET`/`EXTERNAL_NET` sets `HOME_NET` to `198.51.100.160/28` when replaying them. Run one `benign-noise` lab at a time: its subnet is fixed.
 
 ## Examples
 

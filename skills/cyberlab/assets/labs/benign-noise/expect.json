@@ -1,0 +1,304 @@
+{
+  "traces": {
+    "win-keepalive.pcap": [
+      {
+        "filter": "http.request && ip.src==198.51.100.163 && tcp.dstport==80",
+        "min": 6,
+        "claim": "the workstation fills a browser pool of POOL_CONNECTIONS=6 HTTP connections to port 80, one request each"
+      },
+      {
+        "filter": "tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80",
+        "min": 6,
+        "claim": "Windows-style keep-alive: one garbage octet 0x00 at SND.NXT-1 (RFC 1122 4.2.3.6) on each idle connection"
+      },
+      {
+        "filter": "tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80",
+        "distinct": "tcp.stream",
+        "min": 6,
+        "claim": "every one of the 6 pooled connections sends its own probe"
+      },
+      {
+        "filter": "tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80 && frame.time_relative < 44",
+        "max": 0,
+        "claim": "no probe in the first 44 s: each connection idles KEEPALIVE_SECONDS=45 before its probe (Chromium on Windows)"
+      },
+      {
+        "filter": "tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80",
+        "window": 2,
+        "min": 6,
+        "claim": "the pooled connections went idle together, so their probes leave within 2 s of each other"
+      },
+      {
+        "filter": "tcp.analysis.keep_alive && tcp.len==0 && ip.src==198.51.100.163",
+        "max": 0,
+        "claim": "no empty Linux-style probe: every probe carries the one garbage octet"
+      },
+      {
+        "filter": "tcp.analysis.keep_alive_ack && ip.src==198.51.100.162 && tcp.srcport==80",
+        "min": 6,
+        "claim": "the server acknowledges each probe, so the probes were accepted on live connections"
+      },
+      {
+        "filter": "tcp.flags.fin==1 && ip.src==198.51.100.162 && tcp.srcport==80",
+        "min": 6,
+        "claim": "nginx closes each idle connection at its keepalive_timeout (65 s in the image)"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "tls-retry-reset.pcap": [
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==443",
+        "min": 18,
+        "claim": "POOL_CONNECTIONS=6 HTTPS connection attempts, each SYN sent 1+SYN_RETRIES=3 times"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==443",
+        "per": "tcp.srcport",
+        "min": 3,
+        "max": 3,
+        "claim": "Winsock retries the SYN from the same local port after each RST/ACK (KB 175523), 3 SYNs per attempt"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==443",
+        "distinct": "tcp.srcport",
+        "min": 6,
+        "claim": "6 parallel connection attempts, one per pooled socket"
+      },
+      {
+        "filter": "tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==443",
+        "min": 18,
+        "claim": "RFC 9293 3.10.7.1: the closed port answers every SYN with RST/ACK, SEQ=0"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==1 && tcp.srcport==443",
+        "max": 0,
+        "claim": "port 443 stays closed: no handshake completes"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "browser-cdn-burst.pcap": [
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==80",
+        "min": 6,
+        "max": 6,
+        "claim": "the page load opens exactly POOL_CONNECTIONS=6 connections to the host (Chromium per-host pool)"
+      },
+      {
+        "filter": "http.request && ip.src==198.51.100.163",
+        "min": 71,
+        "claim": "PAGE_REQUESTS=71 GETs, the HTTP Archive 2024 desktop median page"
+      },
+      {
+        "filter": "http.request && ip.src==198.51.100.163",
+        "distinct": "tcp.stream",
+        "min": 6,
+        "max": 6,
+        "claim": "the requests reuse the 6 persistent connections (HTTP/1.1 keep-alive)"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.162",
+        "min": 71,
+        "claim": "the server answers every request with HTTP 200"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "dns.pcap": [
+      {
+        "filter": "dns.flags.response==0 && ip.src==198.51.100.163 && udp.dstport==53",
+        "min": 10,
+        "claim": "5 names resolved, each with an AAAA and an A query (RFC 8305 section 3)"
+      },
+      {
+        "filter": "dns.flags.response==0 && dns.qry.type==28",
+        "min": 5,
+        "claim": "an AAAA query per name"
+      },
+      {
+        "filter": "dns.flags.response==0 && dns.qry.type==1",
+        "min": 5,
+        "claim": "an A query per name"
+      },
+      {
+        "filter": "dns.flags.response==0",
+        "distinct": "dns.qry.name",
+        "min": 5,
+        "claim": "5 distinct names"
+      },
+      {
+        "filter": "dns.flags.response==1 && dns.flags.rcode==0 && ip.src==198.51.100.162",
+        "min": 10,
+        "claim": "the lab resolver answers every query with NOERROR"
+      },
+      {
+        "filter": "dns.a==198.51.100.162",
+        "min": 5,
+        "claim": "each A query gets an address answer"
+      },
+      {
+        "filter": "dns",
+        "min": 20,
+        "endpoints": 2,
+        "claim": "queries and answers in both directions"
+      },
+      {
+        "filter": "dns.qry.name && !(dns.qry.name matches \"\\\\.invalid$\")",
+        "max": 0,
+        "claim": "every queried name is under .invalid (safety rule 3)"
+      },
+      {
+        "filter": "tcp",
+        "max": 0,
+        "claim": "the trace holds DNS only"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "rdp.pcap": [
+      {
+        "filter": "cotp.type==0x0e && ip.src==198.51.100.176/28 && tcp.dstport==3389",
+        "min": 3,
+        "claim": "each internet source sends an X.224 Connection Request ([MS-RDPBCGR] 2.2.1.1)"
+      },
+      {
+        "filter": "cotp.type==0x0e && ip.src==198.51.100.176/28 && tcp.dstport==3389",
+        "distinct": "ip.src",
+        "min": 3,
+        "claim": "3 distinct internet sources"
+      },
+      {
+        "filter": "rdp.rt_cookie contains \"mstshash=\"",
+        "min": 3,
+        "claim": "each request carries the mstshash routing cookie"
+      },
+      {
+        "filter": "rdp.negReq.requestedProtocols",
+        "min": 3,
+        "claim": "each request carries an RDP Negotiation Request"
+      },
+      {
+        "filter": "cotp.type==0x0d && ip.src==198.51.100.162 && tcp.srcport==3389",
+        "min": 3,
+        "claim": "the victim answers each with an X.224 Connection Confirm (the response to an external host)"
+      },
+      {
+        "filter": "ip.src==198.51.100.163",
+        "max": 0,
+        "claim": "the generator only coordinates and sends nothing"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "smb.pcap": [
+      {
+        "filter": "smb.cmd==0x72 && smb.flags.response==0 && ip.src==198.51.100.176/28",
+        "min": 3,
+        "claim": "each internet source sends an SMB Negotiate ([MS-CIFS] 2.2.4.52)"
+      },
+      {
+        "filter": "smb.cmd==0x72 && smb.flags.response==0 && ip.src==198.51.100.176/28",
+        "distinct": "ip.src",
+        "min": 3,
+        "claim": "3 distinct internet sources"
+      },
+      {
+        "filter": "smb.cmd==0x73 && smb.flags.response==1 && ip.src==198.51.100.162",
+        "min": 3,
+        "claim": "the anonymous Session Setup is accepted"
+      },
+      {
+        "filter": "smb.cmd==0x75 && smb.flags.response==0 && smb.path contains \"IPC$\"",
+        "min": 3,
+        "claim": "each source connects to the IPC$ share ([MS-CIFS] 2.2.4.55)"
+      },
+      {
+        "filter": "smb.cmd==0x75 && smb.flags.response==1 && ip.src==198.51.100.162",
+        "min": 3,
+        "claim": "the victim answers each Tree Connect"
+      },
+      {
+        "filter": "smb.cmd==0x25 || smb.cmd==0x32",
+        "max": 0,
+        "claim": "no Trans or Trans2 request: probe bytes only, no MS17-010 check or exploit (safety rule 2)"
+      },
+      {
+        "filter": "ip.src==198.51.100.163",
+        "max": 0,
+        "claim": "the generator only coordinates and sends nothing"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "internet-scan.pcap": [
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162",
+        "min": 9,
+        "claim": "3 internet sources each probe SCAN_PORTS=23,445,3389 once"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162",
+        "per": "ip.src",
+        "min": 3,
+        "max": 3,
+        "claim": "one probe per port per source (ZMap default --probes=1)"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162",
+        "distinct": "ip.src",
+        "min": 3,
+        "claim": "3 distinct internet sources"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162",
+        "distinct": "tcp.dstport",
+        "min": 3,
+        "claim": "3 destination ports"
+      },
+      {
+        "filter": "tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==23",
+        "min": 3,
+        "claim": "closed port 23 answers each probe with RST/ACK, SEQ=0 (RFC 9293 3.10.7.1)"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==1 && ip.src==198.51.100.162 && (tcp.srcport==445 || tcp.srcport==3389)",
+        "min": 6,
+        "claim": "the open SMB and RDP ports answer with SYN/ACK"
+      },
+      {
+        "filter": "tcp.len > 0 && ip.src==198.51.100.176/28",
+        "max": 0,
+        "claim": "the scanners send no payload"
+      },
+      {
+        "filter": "ip.src==198.51.100.163",
+        "max": 0,
+        "claim": "the generator only coordinates and sends nothing"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ]
+  }
+}

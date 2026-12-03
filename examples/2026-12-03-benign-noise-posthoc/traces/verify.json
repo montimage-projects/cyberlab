@@ -1,0 +1,330 @@
+{
+ "dns.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "20 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==0 && ip.src==198.51.100.163 && udp.dstport==53' matches 10 frame(s), expected 10..\u221e [claim: 5 names resolved, each with an AAAA and an A query (RFC 8305 section 3)]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==0 && dns.qry.type==28' matches 5 frame(s), expected 5..\u221e [claim: an AAAA query per name]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==0 && dns.qry.type==1' matches 5 frame(s), expected 5..\u221e [claim: an A query per name]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==0' matches 10 frame(s) with 5 distinct dns.qry.name value(s), expected 5..\u221e [claim: 5 distinct names]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==1 && dns.flags.rcode==0 && ip.src==198.51.100.162' matches 10 frame(s), expected 10..\u221e [claim: the lab resolver answers every query with NOERROR]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.a==198.51.100.162' matches 5 frame(s), expected 5..\u221e [claim: each A query gets an address answer]"
+   },
+   {
+    "ok": true,
+    "check": "'dns' matches 20 frame(s), expected 20..\u221e; 2 distinct source(s), expected >= 2 [claim: queries and answers in both directions]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.qry.name && !(dns.qry.name matches \"\\\\.invalid$\")' matches 0 frame(s), expected 0..0 [claim: every queried name is under .invalid (safety rule 3)]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp' matches 0 frame(s), expected 0..0 [claim: the trace holds DNS only]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 20,
+  "linktype": "ether",
+  "duration": "0.802507 seconds",
+  "sha256": "a2850b79ff377825596b52adf4d752feb84d551d8c0fb6dcf0c2ab378017d5f0"
+ },
+ "tls-retry-reset.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "36 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==443' matches 18 frame(s), expected 18..\u221e [claim: POOL_CONNECTIONS=6 HTTPS connection attempts, each SYN sent 1+SYN_RETRIES=3 times]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==443' matches 18 frame(s) over 6 tcp.srcport value(s), 3..3 per value, expected every value in 3..3 [claim: Winsock retries the SYN from the same local port after each RST/ACK (KB 175523), 3 SYNs per attempt]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==443' matches 18 frame(s) with 6 distinct tcp.srcport value(s), expected 6..\u221e [claim: 6 parallel connection attempts, one per pooled socket]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==443' matches 18 frame(s), expected 18..\u221e [claim: RFC 9293 3.10.7.1: the closed port answers every SYN with RST/ACK, SEQ=0]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==1 && tcp.srcport==443' matches 0 frame(s), expected 0..0 [claim: port 443 stays closed: no handshake completes]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 36,
+  "linktype": "ether",
+  "duration": "6.001324 seconds",
+  "sha256": "fd9cc2760df04ef4bae395c70c0ee2a4f2a2b34f38b2f8f858fee28981ee44ae"
+ },
+ "browser-cdn-burst.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "190 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.163 && tcp.dstport==80' matches 6 frame(s), expected 6..6 [claim: the page load opens exactly POOL_CONNECTIONS=6 connections to the host (Chromium per-host pool)]"
+   },
+   {
+    "ok": true,
+    "check": "'http.request && ip.src==198.51.100.163' matches 71 frame(s), expected 71..\u221e [claim: PAGE_REQUESTS=71 GETs, the HTTP Archive 2024 desktop median page]"
+   },
+   {
+    "ok": true,
+    "check": "'http.request && ip.src==198.51.100.163' matches 71 frame(s) with 6 distinct tcp.stream value(s), expected 6..6 [claim: the requests reuse the 6 persistent connections (HTTP/1.1 keep-alive)]"
+   },
+   {
+    "ok": true,
+    "check": "'http.response.code==200 && ip.src==198.51.100.162' matches 71 frame(s), expected 71..\u221e [claim: the server answers every request with HTTP 200]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 190,
+  "linktype": "ether",
+  "duration": "0.007913 seconds",
+  "sha256": "634187332cfd1eea3e279fe8bab8d6df7eda99be63e2f3b8e13afe507c69a1ba"
+ },
+ "rdp.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "30 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'cotp.type==0x0e && ip.src==198.51.100.176/28 && tcp.dstport==3389' matches 3 frame(s), expected 3..\u221e [claim: each internet source sends an X.224 Connection Request ([MS-RDPBCGR] 2.2.1.1)]"
+   },
+   {
+    "ok": true,
+    "check": "'cotp.type==0x0e && ip.src==198.51.100.176/28 && tcp.dstport==3389' matches 3 frame(s) with 3 distinct ip.src value(s), expected 3..\u221e [claim: 3 distinct internet sources]"
+   },
+   {
+    "ok": true,
+    "check": "'rdp.rt_cookie contains \"mstshash=\"' matches 3 frame(s), expected 3..\u221e [claim: each request carries the mstshash routing cookie]"
+   },
+   {
+    "ok": true,
+    "check": "'rdp.negReq.requestedProtocols' matches 3 frame(s), expected 3..\u221e [claim: each request carries an RDP Negotiation Request]"
+   },
+   {
+    "ok": true,
+    "check": "'cotp.type==0x0d && ip.src==198.51.100.162 && tcp.srcport==3389' matches 3 frame(s), expected 3..\u221e [claim: the victim answers each with an X.224 Connection Confirm (the response to an external host)]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src==198.51.100.163' matches 0 frame(s), expected 0..0 [claim: the generator only coordinates and sends nothing]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 30,
+  "linktype": "ether",
+  "duration": "1.235508 second",
+  "sha256": "eaf83a699c2ea48d9453ffd154e6ecf094fa5e19dca9d8d42cc6eca8c0af625a"
+ },
+ "smb.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "42 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'smb.cmd==0x72 && smb.flags.response==0 && ip.src==198.51.100.176/28' matches 3 frame(s), expected 3..\u221e [claim: each internet source sends an SMB Negotiate ([MS-CIFS] 2.2.4.52)]"
+   },
+   {
+    "ok": true,
+    "check": "'smb.cmd==0x72 && smb.flags.response==0 && ip.src==198.51.100.176/28' matches 3 frame(s) with 3 distinct ip.src value(s), expected 3..\u221e [claim: 3 distinct internet sources]"
+   },
+   {
+    "ok": true,
+    "check": "'smb.cmd==0x73 && smb.flags.response==1 && ip.src==198.51.100.162' matches 3 frame(s), expected 3..\u221e [claim: the anonymous Session Setup is accepted]"
+   },
+   {
+    "ok": true,
+    "check": "'smb.cmd==0x75 && smb.flags.response==0 && smb.path contains \"IPC$\"' matches 3 frame(s), expected 3..\u221e [claim: each source connects to the IPC$ share ([MS-CIFS] 2.2.4.55)]"
+   },
+   {
+    "ok": true,
+    "check": "'smb.cmd==0x75 && smb.flags.response==1 && ip.src==198.51.100.162' matches 3 frame(s), expected 3..\u221e [claim: the victim answers each Tree Connect]"
+   },
+   {
+    "ok": true,
+    "check": "'smb.cmd==0x25 || smb.cmd==0x32' matches 0 frame(s), expected 0..0 [claim: no Trans or Trans2 request: probe bytes only, no MS17-010 check or exploit (safety rule 2)]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src==198.51.100.163' matches 0 frame(s), expected 0..0 [claim: the generator only coordinates and sends nothing]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 42,
+  "linktype": "ether",
+  "duration": "1.241020 second",
+  "sha256": "6435d23028783b925ef2635605a8a678314840e5db9466ec1407f695ce1ad739"
+ },
+ "internet-scan.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "42 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162' matches 9 frame(s), expected 9..\u221e [claim: 3 internet sources each probe SCAN_PORTS=23,445,3389 once]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162' matches 9 frame(s) over 3 ip.src value(s), 3..3 per value, expected every value in 3..3 [claim: one probe per port per source (ZMap default --probes=1)]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162' matches 9 frame(s) with 3 distinct ip.src value(s), expected 3..\u221e [claim: 3 distinct internet sources]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.176/28 && ip.dst==198.51.100.162' matches 9 frame(s) with 3 distinct tcp.dstport value(s), expected 3..\u221e [claim: 3 destination ports]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==23' matches 3 frame(s), expected 3..\u221e [claim: closed port 23 answers each probe with RST/ACK, SEQ=0 (RFC 9293 3.10.7.1)]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.syn==1 && tcp.flags.ack==1 && ip.src==198.51.100.162 && (tcp.srcport==445 || tcp.srcport==3389)' matches 6 frame(s), expected 6..\u221e [claim: the open SMB and RDP ports answer with SYN/ACK]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.len > 0 && ip.src==198.51.100.176/28' matches 0 frame(s), expected 0..0 [claim: the scanners send no payload]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src==198.51.100.163' matches 0 frame(s), expected 0..0 [claim: the generator only coordinates and sends nothing]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 42,
+  "linktype": "ether",
+  "duration": "3.237120 seconds",
+  "sha256": "8d563eef5fe1dc18f31e73aa1a196ff9635397f2087fbf8a20b20c218fe4426e"
+ },
+ "win-keepalive.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "72 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'http.request && ip.src==198.51.100.163 && tcp.dstport==80' matches 6 frame(s), expected 6..\u221e [claim: the workstation fills a browser pool of POOL_CONNECTIONS=6 HTTP connections to port 80, one request each]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80' matches 6 frame(s), expected 6..\u221e [claim: Windows-style keep-alive: one garbage octet 0x00 at SND.NXT-1 (RFC 1122 4.2.3.6) on each idle connection]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80' matches 6 frame(s) with 6 distinct tcp.stream value(s), expected 6..\u221e [claim: every one of the 6 pooled connections sends its own probe]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80 && frame.time_relative < 44' matches 0 frame(s), expected 0..0 [claim: no probe in the first 44 s: each connection idles KEEPALIVE_SECONDS=45 before its probe (Chromium on Windows)]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.analysis.keep_alive && tcp.len==1 && tcp.payload==00 && ip.src==198.51.100.163 && tcp.dstport==80' matches 6 frame(s), at most 6 in any 2 s window, expected 6..\u221e in 2 s [claim: the pooled connections went idle together, so their probes leave within 2 s of each other]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.analysis.keep_alive && tcp.len==0 && ip.src==198.51.100.163' matches 0 frame(s), expected 0..0 [claim: no empty Linux-style probe: every probe carries the one garbage octet]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.analysis.keep_alive_ack && ip.src==198.51.100.162 && tcp.srcport==80' matches 6 frame(s), expected 6..\u221e [claim: the server acknowledges each probe, so the probes were accepted on live connections]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp.flags.fin==1 && ip.src==198.51.100.162 && tcp.srcport==80' matches 6 frame(s), expected 6..\u221e [claim: nginx closes each idle connection at its keepalive_timeout (65 s in the image)]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 72,
+  "linktype": "ether",
+  "duration": "65.067161 seconds",
+  "sha256": "5ed7d5fdd45b585fc42110588f7ae0f48129411f3aa76fe28fb21ae93d143059"
+ }
+}

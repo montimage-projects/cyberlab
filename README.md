@@ -211,7 +211,7 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 
 ## Templates
 
-All five run end to end.
+`cyberlab templates` lists all 16; this table shows a selection with their reference runs.
 
 | Template | Modes | Result on the reference run |
 |---|---|---|
@@ -220,6 +220,7 @@ All five run end to end.
 | `http-payloads` | attack, benign | Log4Shell, SQLi, traversal, XXE, Shellshock strings vs normal requests (nginx) |
 | `port-scan` | attack, benign | 1,024 SYNs / 1,023 RSTs vs 5 HTTP requests |
 | `protocol-capture` | capture | Redis RESP requests and replies, both directions, with an error reply |
+| `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan | the shared benign scenario library: 6 one-byte keep-alives each ACKed, 18 SYN → RST/ACK on a closed :443, 71 GETs over 6 connections, 10 DNS answers, 3 RDP and 3 SMB IPC$ sessions and 9 scan probes from internet sources |
 
 ## Safety
 
@@ -380,7 +381,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── craft_pcap.py       synthetic traces: payloads behind real headers
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
 │   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, safety
-│   ├── assets/labs/            templates: ftp-bruteforce, h2c-rapid-reset, http-payloads, port-scan, protocol-capture
+│   ├── assets/labs/            16 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, benign-noise
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals
 │   └── docs/README.md          catalog page for the skill
