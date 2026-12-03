@@ -1,0 +1,43 @@
+# cyberlab template: RTSP camera stream with an ARP-poisoning RTP injector.
+# Run through scripts/cyberlab. attack poisons both ARP caches, relays the
+# stream in userspace and injects same-SSRC RTP packets with a sequence/timestamp
+# discontinuity; benign leaves the generated camera stream direct.
+# Set CYBERLAB_PROJECT_SUFFIX=issue40-rtp-video-injection for parallel test runs.
+name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-rtp-video-injection}
+networks:
+  lab:
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 192.0.2.0/24 } ] }   # RFC 5737 TEST-NET stand-in range
+services:
+  camera:
+    build: ./camera-image
+    image: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-rtp-video-injection}-media:local
+    cap_add: [ NET_ADMIN ]
+    networks: { lab: { ipv4_address: 192.0.2.20 } }
+    volumes: [ "./camera_rtsp_server.py:/lab/camera_rtsp_server.py:ro" ]
+    command: sh -c 'ip link set dev eth0 address 02:00:00:00:00:20 && exec python3 /lab/camera_rtsp_server.py'
+  victim:
+    image: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-rtp-video-injection}-media:local
+    cap_add: [ NET_ADMIN ]
+    networks: { lab: { ipv4_address: 192.0.2.10 } }
+    depends_on: { camera: { condition: service_started } }
+    volumes: [ "./stream_victim.sh:/lab/stream_victim.sh:ro" ]
+    command: sh /lab/stream_victim.sh
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: service:victim
+    depends_on: { victim: { condition: service_started } }
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-attack}.pcap 'arp or icmp or tcp port 8554 or udp'
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-attack}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./generator-image
+    cap_add: [ NET_RAW, NET_ADMIN ]
+    networks: { lab: { ipv4_address: 192.0.2.30 } }
+    depends_on:
+      victim: { condition: service_started }
+      camera: { condition: service_started }
+      capture: { condition: service_healthy }
+    volumes: [ "./rtp_mitm.py:/lab/rtp_mitm.py:ro" ]
+    command: python3 /lab/rtp_mitm.py ${MODE:-attack}

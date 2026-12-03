@@ -1,0 +1,72 @@
+{
+  "max_frames": 8000,
+  "traces": {
+    "attack.pcap": [
+      {
+        "filter": "arp.opcode == 2 && arp.src.proto_ipv4 == 192.0.2.20 && arp.dst.proto_ipv4 == 192.0.2.10 && arp.src.hw_mac == 02:00:00:00:00:30",
+        "min": 1,
+        "claim": "the victim is told the camera IP is at the attacker MAC"
+      },
+      {
+        "filter": "rtsp",
+        "min": 4,
+        "endpoints": 2,
+        "claim": "the victim negotiates the camera stand-in's RTSP stream"
+      },
+      {
+        "filter": "rtp && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && eth.src == 02:00:00:00:00:30 && rtp.ssrc == 0x1337c0de && rtp.seq < 60000",
+        "min": 30,
+        "claim": "the camera's legitimate same-SSRC RTP stream is relayed through the attacker MAC"
+      },
+      {
+        "filter": "rtp && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && eth.src == 02:00:00:00:00:30 && rtp.ssrc == 0x1337c0de && rtp.seq >= 60000",
+        "min": 8,
+        "claim": "injected RTP packets keep the stream SSRC but have a far-future sequence discontinuity and the attacker MAC"
+      },
+      {
+        "filter": "icmp.type == 5",
+        "max": 0,
+        "claim": "the kernel's ICMP redirect side effect is suppressed"
+      },
+      {
+        "filter": "icmp.type == 8 && ip.src == 192.0.2.30 && ip.dst == 192.0.2.10",
+        "min": 1,
+        "claim": "the attacker host makes the same harmless probe in both modes"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "arp.opcode == 2 && arp.src.proto_ipv4 == 192.0.2.20 && arp.dst.proto_ipv4 == 192.0.2.10 && arp.src.hw_mac == 02:00:00:00:00:30",
+        "max": 0,
+        "claim": "no spoofed ARP reply binds the camera IP to the attacker MAC"
+      },
+      {
+        "filter": "rtsp",
+        "min": 4,
+        "endpoints": 2,
+        "claim": "the victim negotiates the same camera stand-in's RTSP stream"
+      },
+      {
+        "filter": "rtp && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && rtp.ssrc == 0x1337c0de && rtp.seq < 60000",
+        "min": 150,
+        "gap_max": 0.12,
+        "claim": "the benign generated camera stream continues without an interruption"
+      },
+      {
+        "filter": "rtp && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && eth.src == 02:00:00:00:00:30 && rtp.ssrc == 0x1337c0de",
+        "max": 0,
+        "claim": "no camera-IP RTP packet is relayed or injected from the attacker MAC"
+      },
+      {
+        "filter": "rtp && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && rtp.ssrc == 0x1337c0de && rtp.seq >= 60000",
+        "max": 0,
+        "claim": "no same-SSRC RTP packet has the injector's sequence discontinuity"
+      },
+      {
+        "filter": "icmp.type == 8 && ip.src == 192.0.2.30 && ip.dst == 192.0.2.10",
+        "min": 1,
+        "claim": "the attacker host makes the same harmless probe in both modes"
+      }
+    ]
+  }
+}
