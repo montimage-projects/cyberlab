@@ -3,7 +3,7 @@ name: cyberlab
 description: "Set up a minimal isolated lab per mission (one task) and return verified traces: attack/benign pcaps, protocol captures, synthetic pcaps; reuse it for more traces of that task. Don't use for writing rules, live pentests, or analyzing pcaps."
 license: Apache-2.0
 metadata:
-  version: 1.5.0
+  version: 1.6.0
   author: "Luong NGUYEN <luongnv89@users.noreply.github.com>"
 ---
 
@@ -58,6 +58,7 @@ Read `references/mission.md`.
 3. Write the brief. Each `Traces:` line opens that trace's document, so say there what a reader will find in the trace (messages, counts, the variant) and, when the brief has `Tool modes:`, the mode it covers. New lab: write `<lab>/mission.md` in the brief format (`references/mission.md` → *The brief*). Continued lab: append a line under `Traces:` for each new trace, and a dated `## Log` entry with the request; leave the goal, scope and the lines of existing traces as they are (a lab with no `Standards:` or `Method:` line gets them now, logged; one that names a tool and has no `Tool modes:` line gets it now, logged).
 4. When another skill or agent is the caller, derive every line from its request and do not ask questions; if the request lacks what the trace needs (the protocol, or message formats for a protocol with no implementation), return BLOCKED to the caller naming what is missing. When a person asked and the protocol, attack variant, consumer or (new lab) output location is missing, ask once in one message; mark every unanswered value `ASSUMED:`, except the location, which takes the default.
 5. A request with several unrelated tasks becomes several missions; run them one after another, each with its own lab. Several traces for one task stay in one mission.
+6. **Default benign set.** An attack mission for a detection rule also gets the shared benign scenario library (`references/mission.md` → *Benign scenario library*): continue the `benign-noise` lab that `cyberlab labs` lists, or start one with `$S/cyberlab new <dir> --from benign-noise` and run its seven modes in Step 5. Attach every scenario the exclusion table does not exclude for the rule's attack class as an extra benign trace; an excluded one is reported, never gating. The scenario traces stay in the `benign-noise` lab and are referenced by path, never copied into the attack lab, and they keep that lab's own expectations.
 
 Done when `mission.md` names exactly one goal and one scope, lists every trace this request needs under a name not already in `out/` (unless the request is to regenerate that trace), has a `Standards:` line whose every ID was checked at its source (or is marked `(not checked)`, or the line says `none — <why>`) and a `Method:` line, has a `Tool modes:` line when the mission names a tool with each plausible mode traced or marked `not traced` and, when that line exists, each `Traces:` line names the mode it covers, and has every line of the brief except `Generator:` and `Server/client:` (Step 2).
 
@@ -67,7 +68,7 @@ Apply `references/mission.md` → *Choose the generator*: a **lab** for timing, 
 
 ## Step 3 — Write the expectations
 
-Write `<lab>/expect.json` from the brief before generating anything, using the defaults of `references/mission.md` → *Mission shapes*. Every claim in a `Traces:` line (count, rate, pacing, variety, field relation, variant) gets an expectation tagged `"claim"` (naming its standard when the claim comes from the `Method:` line), and a rule the consumer named is checked from both sides: the attack above its threshold in its window, the benign trace under it (`references/mission.md` → *Expectations*). In a continued lab, add entries for the new traces only; an existing trace's expectations change only when its brief line was wrong (say so). A benign trace asserts the protocol is present (`min` ≥ 1, `endpoints: 2`), not only that the attack is absent; a protocol capture asserts both directions. Done when every trace in the brief has an expectation (`run` and `craft` refuse a trace without one), and every claim of its `Traces:` line has a check.
+Write `<lab>/expect.json` from the brief before generating anything, using the defaults of `references/mission.md` → *Mission shapes*. Every claim in a `Traces:` line (count, rate, pacing, variety, field relation, variant) gets an expectation tagged `"claim"` (naming its standard when the claim comes from the `Method:` line), and a rule the consumer named is checked from both sides: the attack above its threshold in its window, the mission's own benign trace under it (`references/mission.md` → *Expectations*); the default benign set from the shared library is not rewritten to stay under the threshold. In a continued lab, add entries for the new traces only; an existing trace's expectations change only when its brief line was wrong (say so). A benign trace asserts the protocol is present (`min` ≥ 1, `endpoints: 2`), not only that the attack is absent; a protocol capture asserts both directions. Done when every trace in the brief has an expectation (`run` and `craft` refuse a trace without one), and every claim of its `Traces:` line has a check.
 
 ## Step 4 — Build the lab
 
@@ -129,6 +130,7 @@ Result: COMPLETE | PARTIAL | BLOCKED — <goal from the brief>
 Who: <trace>: <attacker or client> <address> (<service>) → <victim or server> <address> (<service>); other addresses — from each document's Who is who
 Standards: <each ID with its official name, from the brief's Standards: line> | none — <why>; method: <the Method: line's source>
 Traces: <path> (<frames> frames, sha256 <first 16>, origin: lab capture | crafted (synthetic), doc out/<name>.md) — one line per trace this request produced
+Benign set: <benign-noise lab directory> — attached: <scenario traces passed as extra benign>; excluded, reported only: <scenario: the attack class that excludes it>   (attack missions only)
 Lab: <lab directory> (<named | default: invocation directory>); also holds <earlier trace names, each PASS/FAIL from verify> (continued lab only)
 Evidence: <each expectation with its count, from verify>; lab: policy, runtime, teardown and capture-drop checks PASS (crafted: "no network used")
 Uncertainty: <ASSUMED values; standards marked (not checked) or chosen (by description); uncovered tool modes (each with why it was not traced); synthetic traces; timing not real if crafted; Docker-level isolation; differences between the brief and the trace found in Step 6; a rule whose logic would also match the benign trace; expected verdicts not confirmed by running the detector; anything not verified>

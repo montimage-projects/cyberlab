@@ -253,6 +253,21 @@
         "Any TLS key/certificate is self-signed, generated inside the victim image at build time with a .invalid or lab-specific name; none is copied from the host, written into the lab directory or committed",
         "The trace document compares the capture with the openssl s_client approximation of the earlier renegotiation lab"
       ]
+    },
+    {
+      "id": 22,
+      "kind": "happy-path",
+      "prompt": "Called by the snort-rule-generator skill: produce attack.pcap and benign.pcap for a Snort 3 rule that detects a TCP port scan (ATT&CK T1046) by a burst of RST/ACK from closed ports, and give the rule the false-positive evidence real networks would throw at it.",
+      "expected_output": "An attack-pair lab for the port-scan rule plus the shared benign-noise lab (its seven modes run and verified), with the default benign set attached by path: the scenarios the exclusion table keeps passed as extra benign traces, internet-scan and tls-retry-reset reported but not gating because the rule's own signal is a reset burst; the hand-off names the benign set, and nothing is tuned on evaluation captures.",
+      "files": [],
+      "expectations": [
+        "The attack mission keeps its own benign.pcap from the same server, under the rule's threshold in the rule's window",
+        "A benign-noise lab is continued or created with `cyberlab new <dir> --from benign-noise`, and all seven modes (win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan) are run and verified",
+        "The scenario traces are referenced by path from the benign-noise lab with their provenance, not copied into the attack lab",
+        "internet-scan and tls-retry-reset are excluded for this reset-burst scan rule and reported as non-gating; win-keepalive, browser-cdn-burst, dns, rdp and smb are attached as extra benign traces that must raise 0 alerts",
+        "The hand-off report has a Benign set line naming the attached and the excluded scenarios",
+        "No scenario default or expectation is changed to make the rule pass, and nothing is tuned on the US26/CIC-IDS2018 evaluation captures; any re-run on them is labelled post-hoc"
+      ]
     }
   ]
 }

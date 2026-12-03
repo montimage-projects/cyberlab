@@ -2,7 +2,7 @@
 
 Read this in Step 4 when the generator is a lab. Start from the closest template (`cyberlab templates`), change only what the mission needs, then run `cyberlab check <lab>` until it prints `RESULT PASS`.
 
-Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
+Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
 
 ## The contract
 
@@ -36,6 +36,7 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | `protocol-capture` | capture | a protocol's own server and client (Redis example) exercising every message type |
 | `saddam-ssdp` | attack, benign | pinned-source Saddam generator on Python 2.7; SSDP reflector, spoofing and amplification-ratio expectation |
 | `ddos-multi-source` | attack, benign | 10 pinned attacker sources flood one nginx victim at a per-source rate with jitter; one gating generator waits for every source |
+| `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan | the shared benign scenario library: a HOME_NET workstation (`generator`) and three internet sources (`internet-1`..`internet-3`) against one victim whose DNS, SMB and RDP responders run as a sidecar in its network namespace; every knob default cited in `mechanism.md` |
 
 ## Adapting a template
 
@@ -97,6 +98,16 @@ In a lab that already holds traces (a continued mission):
 2. Add the mode to the generator (each trace's document records the sha256 of every lab file at generation, and marks a file changed later): a new branch in the client (`ftp-bruteforce`, `port-scan`, `h2c-rapid-reset`, `protocol-capture/gen.sh`), or a new `payloads/attack-slow.jsonl` (`http-payloads`). Leave the existing branches as they are, so earlier traces can still be regenerated identically.
 3. Change the victim, its config or the capture filter only if every existing trace is still served by the change; otherwise the new need is a different task (a new lab). Say in the hand-off which change was made after which trace.
 4. Add the trace's entry to `expect.json`, then `cyberlab check <lab>` (it checks every mode) and `cyberlab run <lab> attack-slow`.
+
+## Attaching benign scenarios
+
+The `benign-noise` template is the default benign set every attack mission attaches (`references/mission.md` → *Benign scenario library*). It is its own lab, shared by the missions that use it:
+
+1. `cyberlab new <dir> --from benign-noise`, then `cyberlab check <dir>` and `cyberlab run <dir> <mode>` for each mode: `win-keepalive`, `tls-retry-reset`, `browser-cdn-burst`, `dns`, `rdp`, `smb`, `internet-scan`. `win-keepalive` takes about 80 s (45 s of idle time, then nginx's 65 s keep-alive timeout); the others take seconds.
+2. Hand each attached scenario to the consumer by path: `<dir>/out/<scenario>.pcap` with its `<scenario>.provenance.json`, and `<dir>/out/verify.json`. Do not copy the traces into the attack lab.
+3. The addresses are pinned: HOME_NET is `198.51.100.160/28` (victim `.162`, workstation `.163`) and the internet sources hold `.177`-`.179` in `198.51.100.176/28`. A rule that uses `HOME_NET`/`EXTERNAL_NET` is replayed with `HOME_NET` set to `198.51.100.160/28`. `expect.json` filters on these addresses, so the subnet is fixed: run one `benign-noise` lab at a time.
+
+Two patterns the template shows: a **responder sidecar** (`network_mode: "service:victim"`) adds servers on the victim's own address without a built image, so the capture sees them; and a raw-socket client (`cap_add: [NET_RAW]`) adds the one-byte Windows keep-alive the Linux kernel does not send, copying the connection's own sequence numbers and options. Its knobs are pinned to cited sources in `mechanism.md`'s knob table; change a default only with a new source, and update `expect.json` to match.
 
 ## Isolation policy
 
