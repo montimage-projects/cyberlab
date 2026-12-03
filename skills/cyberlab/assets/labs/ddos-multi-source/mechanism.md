@@ -52,5 +52,5 @@ A single source sends a few ordinary paced HTTP requests to the same victim. Its
 
 - [CWE-400: Uncontrolled Resource Consumption](https://cwe.mitre.org/data/definitions/400.html) — the weakness a connection flood exploits: the victim consumes resources per connection without an effective bound.
 - [CAPEC-125: Flooding](https://capec.mitre.org/data/definitions/125.html) — the attack pattern: a large number of interactions in a short time to exhaust the target.
-- [MITRE ATT&CK T1498.001: Network Denial of Service: Direct Network Flood](https://attack.mitre.org/techniques/T1498/001/) — the technique: a flood of otherwise normal traffic sent directly from many sources to exhaust the target, a sub-technique of T1498.
+- [MITRE ATT&CK T1499.002: Endpoint Denial of Service: Service Exhaustion Flood](https://attack.mitre.org/techniques/T1499/002/) — the technique (HTTP floods from many sources), a sub-technique of T1499, to which CAPEC-125 maps.
 - [CSE-CIC-IDS2018 dataset](https://www.unb.ca/cic/datasets/ids-2018.html) — the source of the multi-attacker per-source rates used only as design targets; the evaluation captures are never opened or tuned against.

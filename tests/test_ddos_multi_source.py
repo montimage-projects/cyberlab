@@ -124,7 +124,8 @@ class Topology(unittest.TestCase):
     def test_per_source_rate_knobs_are_env_with_defaults(self):
         self.assertEqual(self.compose.count('ATTACK_RATE: "${ATTACK_RATE:-5}"'), 10)
         self.assertEqual(self.compose.count('JITTER: "${JITTER:-0.3}"'), 10)
-        self.assertEqual(self.compose.count('ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"'), 10)
+        # ATTACK_SECONDS is set on the 10 attackers and the generator (its wait timeout uses it)
+        self.assertEqual(self.compose.count('ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"'), 11)
         self.assertEqual(self.compose.count('ATTACKERS: "${ATTACKERS:-10}"'), 10)
 
 
@@ -332,7 +333,7 @@ class MechanismAndMission(unittest.TestCase):
     def test_mechanism_cites_its_standards(self):
         refs = trace_doc.read_mechanism(LAB)["refs"]
         ids = {e["id"] for e in trace_doc.standards_in(refs)}
-        self.assertLessEqual({"CWE-400", "CAPEC-125", "T1498.001"}, ids)
+        self.assertLessEqual({"CWE-400", "CAPEC-125", "T1499.002"}, ids)
 
 
 if __name__ == "__main__":

@@ -91,6 +91,8 @@ def run_source(mode, victim, name, index):
                     opened += 1
                 time.sleep(delay)
             print(f"{name}: attack opened {opened}/{len(delays)} connection(s) to {victim}:80", flush=True)
+            if delays and opened < len(delays):
+                raise RuntimeError(f"only opened {opened}/{len(delays)} connection(s) to {victim}:80")
         elif mode == "benign" and index == 1:
             sent = 0
             for _ in range(5):
@@ -98,6 +100,8 @@ def run_source(mode, victim, name, index):
                     sent += 1
                 time.sleep(1.0)
             print(f"{name}: benign sent {sent} ordinary request(s) to {victim}:80", flush=True)
+            if sent < 5:
+                raise RuntimeError(f"only sent {sent}/5 benign request(s) to {victim}:80")
         else:
             why = "idle (index above ATTACKERS)" if mode == "attack" else "idle (benign non-sender)"
             print(f"{name}: {why}", flush=True)
