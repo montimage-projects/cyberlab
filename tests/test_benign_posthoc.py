@@ -1,0 +1,115 @@
+"""Checks for the post-hoc re-test of the #91 rules on the benign-noise traces (issue #53, AC3).
+
+Run from the repo root: python3 -m unittest discover -s tests
+These tests never start Docker: they check that the committed report records, for every
+(scenario, #91 SID) pair mapped in mechanism.md, the alert count of the committed replay output.
+"""
+import hashlib
+import os
+import re
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MECHANISM = os.path.join(ROOT, "skills", "cyberlab", "assets", "labs", "benign-noise", "mechanism.md")
+POSTHOC = os.path.join(ROOT, "examples", "2026-12-03-benign-noise-posthoc")
+ENGINES = {"Snort": "Snort 3.7.3.0", "Suricata": "Suricata 7.0.17"}
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def mapped_pairs(text=None):
+    """{(scenario, engine, sid)} from the '#91 rules to re-test' column of mechanism.md."""
+    text = read(MECHANISM) if text is None else text
+    section = text.split("## Patterns from #91", 1)[1].split("\n## ", 1)[0]
+    pairs = set()
+    for scenario, rules in re.findall(r"(?m)^\| ([a-z-]+) \| [^|]+ \| ([^|]+) \|$", section):
+        for engine, sid in re.findall(r"\b(Snort|Suricata) (\d{7})\b", rules):
+            pairs.add((scenario, engine, sid))
+    return pairs
+
+
+def replay_counts():
+    """{(engine, trace, sid): alerts} from results.tsv, the output of run.sh."""
+    counts = {}
+    lines = read(os.path.join(POSTHOC, "results.tsv")).splitlines()
+    assert lines[0] == "engine\ttrace\tgid:sid\talerts", lines[0]
+    for line in lines[1:]:
+        engine, trace, key, alerts = line.split("\t")
+        if key != "-":
+            counts[(engine, trace, key.split(":")[1])] = int(alerts)
+    return counts
+
+
+def report_rows(text=None):
+    """{(scenario, engine, sid): (alerts, verdict)} from the report's alert table."""
+    text = read(os.path.join(POSTHOC, "README.md")) if text is None else text
+    rows = {}
+    for scenario, engine, sid, alerts, verdict in re.findall(
+            r"(?m)^\| ([a-z-]+) \| (Snort|Suricata) [0-9.]+ \| (\d{7}) \| (\d+) \| ([^|]+) \|$", text):
+        rows[(scenario, engine, sid)] = (int(alerts), verdict.strip())
+    return rows
+
+
+class PostHocReport(unittest.TestCase):
+    def test_mechanism_maps_at_least_the_91_rules(self):
+        pairs = mapped_pairs()
+        self.assertIn(("win-keepalive", "Snort", "1091053"), pairs)
+        self.assertIn(("tls-retry-reset", "Suricata", "1092002"), pairs)
+        self.assertIn(("internet-scan", "Snort", "1091001"), pairs)
+
+    def test_every_mapped_pair_has_a_row_with_the_replay_count(self):
+        rows, counts = report_rows(), replay_counts()
+        for scenario, engine, sid in sorted(mapped_pairs()):
+            with self.subTest(scenario=scenario, sid=sid):
+                self.assertIn((scenario, engine, sid), rows, "no report row for a mapped #91 SID")
+                alerts, verdict = rows[(scenario, engine, sid)]
+                self.assertEqual(alerts, counts.get((engine.lower(), scenario, sid), 0))
+                self.assertEqual(verdict, "reproduced" if alerts else "not reproduced")
+
+    def test_every_sid_that_fired_has_a_row(self):
+        rows = report_rows()
+        for (engine, trace, sid), alerts in replay_counts().items():
+            with self.subTest(engine=engine, trace=trace, sid=sid):
+                key = (trace, engine.capitalize(), sid)
+                self.assertIn(key, rows)
+                self.assertEqual(rows[key][0], alerts)
+
+    def test_a_missing_row_is_caught(self):
+        text = read(os.path.join(POSTHOC, "README.md"))
+        dropped = re.sub(r"(?m)^\| tls-retry-reset \| Suricata [^\n]*\n", "", text)
+        self.assertNotIn(("tls-retry-reset", "Suricata", "1092002"), report_rows(dropped))
+
+    def test_every_scenario_is_replayed_by_both_engines(self):
+        lines = read(os.path.join(POSTHOC, "results.tsv")).splitlines()[1:]
+        seen = {tuple(l.split("\t")[:2]) for l in lines}
+        for scenario in re.findall(r"(?m)^## ([a-z-]+)\.pcap$", read(MECHANISM)):
+            for engine in ("snort", "suricata"):
+                self.assertIn((engine, scenario), seen)
+
+    def test_report_is_labelled_post_hoc_and_lists_engines(self):
+        text = read(os.path.join(POSTHOC, "README.md"))
+        self.assertTrue(text.startswith("# POST-HOC re-test — not used to set any parameter\n"))
+        self.assertIn("No template knob, script, expectation or rule was changed after seeing these results", text)
+        for version in ENGINES.values():
+            self.assertIn(version, text)
+        self.assertIn("### Deviations from #91", text)
+
+    def test_committed_traces_match_their_hashes(self):
+        sums = read(os.path.join(POSTHOC, "traces", "SHA256SUMS")).split("\n")
+        report = read(os.path.join(POSTHOC, "README.md"))
+        for line in filter(None, sums):
+            digest, name = line.split()
+            with self.subTest(trace=name):
+                with open(os.path.join(POSTHOC, "traces", name), "rb") as fh:
+                    self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), digest)
+                self.assertIn("| `%s` | `%s` |" % (name, digest), report)
+
+    def test_mechanism_points_to_the_report(self):
+        self.assertIn("examples/2026-12-03-benign-noise-posthoc/README.md", read(MECHANISM))
+
+
+if __name__ == "__main__":
+    unittest.main()
