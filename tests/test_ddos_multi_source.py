@@ -167,6 +167,26 @@ class Expectations(unittest.TestCase):
         per = next(e for e in benign if e["filter"] == syn and e.get("per") == "ip.src")
         self.assertLess(per["max"], K)
 
+    def test_expect_endpoints_match_compose_attackers_default(self):
+        import re
+        compose = read("docker-compose.yml")
+        attackers = int(re.search(r"ATTACKERS:-(\d+)", compose).group(1))
+        syn = "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==" + VICTIM
+        attack = self.expect["traces"]["attack.pcap"]
+        primary = next(e for e in attack if e["filter"] == syn and e.get("per") == "ip.src")
+        distinct = next(e for e in attack if e["filter"] == syn and e.get("distinct") == "ip.src")
+        self.assertEqual(primary["endpoints"], attackers)
+        self.assertEqual(distinct["min"], attackers)
+        rate = float(re.search(r"ATTACK_RATE:-(\d+(?:\.\d+)?)", compose).group(1))
+        seconds = float(re.search(r"ATTACK_SECONDS:-(\d+(?:\.\d+)?)", compose).group(1))
+        self.assertEqual(K, round(rate * seconds))   # the module constant tracks the compose defaults
+
+    def test_knob_to_expect_coupling_is_documented(self):
+        for doc in (read("mission.md"), read("docker-compose.yml")):
+            self.assertIn("expect.json", doc)
+            self.assertIn("round(ATTACK_RATE", doc)   # the per-source min formula
+            self.assertIn("ATTACKERS", doc)
+
     def test_expect_min_matches_compose_rate_times_duration(self):
         compose = read("docker-compose.yml")
         import re
@@ -238,6 +258,96 @@ class FloodScript(unittest.TestCase):
         self.assertEqual(flood.main(["bogus"]), 2)
 
 
+KNOBS = ("ATTACKERS", "ATTACK_RATE", "ATTACK_SECONDS", "JITTER")
+
+
+class RunSource(unittest.TestCase):
+    """run_source paths with http_get and sleeps mocked: no socket is ever opened."""
+
+    def run_source(self, mode, name, index, env, results):
+        calls = []
+
+        def fake_get(host, *_a, **_k):
+            calls.append(host)
+            return next(results)
+
+        with tempfile.TemporaryDirectory() as coord, \
+                mock.patch.object(flood, "COORD_DIR", coord), \
+                mock.patch.object(flood.time, "sleep", lambda *_a: None), \
+                mock.patch.object(flood, "http_get", side_effect=fake_get), \
+                mock.patch.dict(os.environ, {}, clear=False):
+            for key in KNOBS:
+                os.environ.pop(key, None)
+            os.environ.update(env)
+            rc = flood.run_source(mode, "victim", name, index)
+            markers = {m: os.path.exists(os.path.join(coord, name + "." + m)) for m in ("done", "fail")}
+        return rc, len(calls), markers
+
+    def test_attack_opens_exactly_k_connections_and_signals_done(self):
+        rc, n, markers = self.run_source("attack", "attacker-1", 1,
+                                         {"ATTACKERS": "10", "ATTACK_RATE": "8", "ATTACK_SECONDS": "10",
+                                          "JITTER": "0.3"}, iter(lambda: True, None))
+        self.assertEqual((rc, n), (0, K))
+        self.assertEqual(markers, {"done": True, "fail": False})
+
+    def test_attack_with_some_failed_connections_fails_and_writes_fail(self):
+        results = iter([True, False] * K)
+        rc, n, markers = self.run_source("attack", "attacker-4", 4,
+                                         {"ATTACKERS": "10", "ATTACK_RATE": "8", "ATTACK_SECONDS": "10"},
+                                         results)
+        self.assertEqual((rc, n), (1, K))   # every scheduled connection is still attempted
+        self.assertEqual(markers, {"done": True, "fail": True})
+
+    def test_unset_knobs_default_to_the_compose_defaults(self):
+        rc, n, _ = self.run_source("attack", "attacker-1", 1, {}, iter(lambda: True, None))
+        self.assertEqual((rc, n), (0, K))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for key in KNOBS:
+                os.environ.pop(key, None)
+            self.assertEqual(flood.source_knobs(), (10, 8.0, 10.0, 0.3))
+
+    def test_benign_sender_sends_five_requests(self):
+        rc, n, markers = self.run_source("benign", "attacker-1", 1, {}, iter(lambda: True, None))
+        self.assertEqual((rc, n), (0, 5))
+        self.assertEqual(markers, {"done": True, "fail": False})
+
+    def test_benign_sender_with_too_few_requests_fails(self):
+        rc, n, markers = self.run_source("benign", "attacker-1", 1, {},
+                                         iter([True, True, False, True, True]))
+        self.assertEqual((rc, n), (1, 5))
+        self.assertEqual(markers, {"done": True, "fail": True})
+
+    def test_benign_non_sender_stays_idle(self):
+        rc, n, markers = self.run_source("benign", "attacker-2", 2, {}, iter(lambda: True, None))
+        self.assertEqual((rc, n), (0, 0))
+        self.assertEqual(markers, {"done": True, "fail": False})
+
+    def test_bad_knob_fails_the_source_instead_of_defaulting(self):
+        bad = [("ATTACK_RATE", "fast"), ("ATTACK_RATE", "0"), ("ATTACK_RATE", "-3"), ("ATTACK_RATE", "nan"),
+               ("ATTACK_SECONDS", "ten"), ("ATTACK_SECONDS", "0"), ("ATTACK_SECONDS", "inf"),
+               ("JITTER", "lots"), ("JITTER", "1.5"), ("JITTER", "-0.1"),
+               ("ATTACKERS", "many"), ("ATTACKERS", "2.5"), ("ATTACKERS", "0"), ("ATTACK_RATE", "")]
+        for key, value in bad:
+            with self.subTest(knob=key, value=value):
+                rc, n, markers = self.run_source("attack", "attacker-1", 1, {key: value},
+                                                 iter(lambda: True, None))
+                self.assertEqual((rc, n), (1, 0))   # fails before any connection is opened
+                self.assertEqual(markers, {"done": True, "fail": True})
+
+    def test_coordinator_fails_on_a_bad_attack_seconds(self):
+        with tempfile.TemporaryDirectory() as coord, \
+                mock.patch.object(flood, "COORD_DIR", coord), \
+                mock.patch.object(flood.time, "sleep", lambda *_a: None), \
+                mock.patch.dict(os.environ, {"ATTACK_SECONDS": "soon"}), \
+                mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(flood.run_coordinate("attack", 1), 1)
+
+    def test_coordinator_rejects_a_bad_attacker_count(self):
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(flood.main(["coordinate", "attack", "ten"]), 2)
+            self.assertEqual(flood.main(["coordinate", "attack", "0"]), 2)
+
+
 class ProvenanceTopology(unittest.TestCase):
     def prov(self):
         services = {"victim": {"ipv4_address": VICTIM}, "generator": {}, "capture": {}}
@@ -265,11 +375,48 @@ class ProvenanceTopology(unittest.TestCase):
         self.assertEqual(topo["measured_per_source"]["198.51.100.10"]["syns"], K)
         self.assertAlmostEqual(topo["measured_per_source"]["198.51.100.10"]["rate_cps"], 8.0, places=2)
 
-    def test_benign_trace_records_topology_but_no_measured_rate(self):
+    def test_benign_trace_records_only_the_single_sender_and_no_measured_rate(self):
         with mock.patch.object(trace_doc, "run", return_value=(0, self.canned_syns(), "")):
             topo = trace_doc.topology_summary(self.prov(), "lab capture", "benign.pcap", "/x.pcap")
-        self.assertEqual(topo["source_count"], 10)
+        self.assertEqual(topo["source_count"], 1)
+        self.assertEqual(topo["configured_source_count"], 10)
+        self.assertEqual(topo["sources"], [{"service": "attacker-1", "ipv4": "198.51.100.10"}])
         self.assertNotIn("measured_per_source", topo)
+
+    def prov_with(self, **env):
+        prov = self.prov()
+        for sv in prov["services"].values():
+            if "environment" in sv:
+                sv["environment"] = ["%s=%s" % kv for kv in
+                                     dict([e.split("=", 1) for e in sv["environment"]], **env).items()]
+        return prov
+
+    def test_attack_trace_records_only_the_active_sources_below_attackers(self):
+        with mock.patch.object(trace_doc, "run", return_value=(0, self.canned_syns(), "")):
+            topo = trace_doc.topology_summary(self.prov_with(ATTACKERS="3"), "lab capture",
+                                              "attack.pcap", "/x.pcap")
+        self.assertEqual(topo["source_count"], 3)
+        self.assertEqual(topo["configured_source_count"], 10)
+        self.assertEqual(topo["attackers"], "3")
+        self.assertEqual([s["service"] for s in topo["sources"]], ["attacker-1", "attacker-2", "attacker-3"])
+        self.assertEqual(sorted(topo["measured_per_source"]),
+                         ["198.51.100.10", "198.51.100.11", "198.51.100.12"])
+
+    def test_sources_are_ordered_by_attacker_index(self):
+        with mock.patch.object(trace_doc, "run", return_value=(0, "", "")):
+            topo = trace_doc.topology_summary(self.prov(), "lab capture", "attack.pcap", "/x.pcap")
+        self.assertEqual([s["service"] for s in topo["sources"]], ["attacker-%d" % i for i in range(1, 11)])
+
+    def test_non_numeric_knobs_are_not_recorded_verbatim(self):
+        with mock.patch.object(trace_doc, "run", return_value=(0, "", "")):
+            topo = trace_doc.topology_summary(self.prov_with(ATTACK_RATE="fast", JITTER="lots",
+                                                             ATTACK_SECONDS="ten", ATTACKERS="many"),
+                                              "lab capture", "attack.pcap", "/x.pcap")
+        self.assertIsNone(topo["target_rate_cps"])
+        self.assertIsNone(topo["jitter"])
+        self.assertIsNone(topo["attack_seconds"])
+        self.assertIsNone(topo["attackers"])
+        self.assertEqual(topo["source_count"], 10)   # an unusable ATTACKERS keeps every configured source
 
     def test_single_generator_lab_has_no_topology_block(self):
         plain = {"services": {"generator": {}, "victim": {}, "capture": {}}}

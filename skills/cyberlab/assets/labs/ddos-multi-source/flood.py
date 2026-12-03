@@ -17,8 +17,13 @@ Two roles, chosen by the first argument:
       below CYBERLAB_TIMEOUT). It exits non-zero, naming the attacker, if any wrote a .fail marker or a
       done-file is still missing at the timeout.
 
+A knob (ATTACKERS, ATTACK_RATE, ATTACK_SECONDS, JITTER) that is set but unparsable or out of range never
+falls back to its default: the source writes its .fail marker and exits non-zero, so the generator fails
+the run naming it. Unset knobs default to ATTACKERS=10, ATTACK_RATE=8, ATTACK_SECONDS=10, JITTER=0.3.
+
 Only the Python standard library is used. Exit: 0 ok, non-zero on a failed or missing attacker.
 """
+import math
 import os
 import random
 import socket
@@ -29,18 +34,48 @@ STARTUP_SECONDS = 2.0
 COORD_DIR = "/coord"
 
 
-def _float(name, default):
-    try:
-        return float(os.environ.get(name, default))
-    except (TypeError, ValueError):
+class KnobError(ValueError):
+    """An env knob that is set but unparsable or out of range: the run must fail, never fall back."""
+
+
+def _float(name, default, low=None, high=None, low_inclusive=True):
+    """A float env knob; unset uses the default. Unparsable, non-finite or out-of-range raises KnobError."""
+    raw = os.environ.get(name)
+    if raw is None:
         return float(default)
-
-
-def _int(name, default):
     try:
-        return int(float(os.environ.get(name, default)))
+        value = float(raw)
     except (TypeError, ValueError):
+        raise KnobError(f"{name}={raw!r} is not a number") from None
+    if not math.isfinite(value):
+        raise KnobError(f"{name}={raw!r} is not finite")
+    if low is not None and (value < low or (value == low and not low_inclusive)):
+        raise KnobError(f"{name}={raw!r} is out of range (must be {'>=' if low_inclusive else '>'} {low})")
+    if high is not None and value > high:
+        raise KnobError(f"{name}={raw!r} is out of range (must be <= {high})")
+    return value
+
+
+def _int(name, default, low=None):
+    """An integer env knob; unset uses the default. A non-integer or a value below low raises KnobError."""
+    raw = os.environ.get(name)
+    if raw is None:
         return int(default)
+    try:
+        value = int(raw.strip())
+    except (TypeError, ValueError):
+        raise KnobError(f"{name}={raw!r} is not an integer") from None
+    if low is not None and value < low:
+        raise KnobError(f"{name}={raw!r} is out of range (must be >= {low})")
+    return value
+
+
+def source_knobs():
+    """ATTACKERS, ATTACK_RATE, ATTACK_SECONDS, JITTER for one source, validated (KnobError on a bad one)."""
+    return (_int("ATTACKERS", 10, low=1),
+            _float("ATTACK_RATE", 8, low=0.0, low_inclusive=False),
+            _float("ATTACK_SECONDS", 10, low=0.0, low_inclusive=False),
+            _float("JITTER", 0.3, low=0.0, high=1.0))
 
 
 def schedule(rate, seconds, jitter, seed):
@@ -74,13 +109,10 @@ def http_get(host, port=80, path="/"):
 
 
 def run_source(mode, victim, name, index):
-    attackers = _int("ATTACKERS", 10)
-    rate = _float("ATTACK_RATE", 5)
-    seconds = _float("ATTACK_SECONDS", 10)
-    jitter = _float("JITTER", 0.3)
     done = os.path.join(COORD_DIR, name + ".done")
     fail = os.path.join(COORD_DIR, name + ".fail")
     try:
+        attackers, rate, seconds, jitter = source_knobs()   # a bad knob fails this source, never defaults
         time.sleep(STARTUP_SECONDS)
         active = 1 <= index <= attackers
         if mode == "attack" and active:
@@ -123,9 +155,14 @@ def run_source(mode, victim, name, index):
 
 
 def run_coordinate(mode, count):
+    try:
+        seconds = _float("ATTACK_SECONDS", 10, low=0.0, low_inclusive=False)
+    except KnobError as exc:
+        print(f"generator: FAILED: {exc}", file=sys.stderr, flush=True)
+        return 1
     time.sleep(STARTUP_SECONDS)
     names = [f"attacker-{i}" for i in range(1, count + 1)]
-    deadline = time.time() + min(_float("ATTACK_SECONDS", 10) + 90.0, 280.0)
+    deadline = time.time() + min(seconds + 90.0, 280.0)
     while True:
         failed = [n for n in names if os.path.exists(os.path.join(COORD_DIR, n + ".fail"))]
         if failed:
@@ -144,9 +181,12 @@ def run_coordinate(mode, count):
 def main(argv):
     if len(argv) >= 2 and argv[0] == "coordinate":
         try:
-            count = int(argv[2]) if len(argv) > 2 else int(float(os.environ.get("ATTACKER_COUNT", "10")))
-        except (TypeError, ValueError):
-            count = 10
+            count = int(argv[2]) if len(argv) > 2 else _int("ATTACKER_COUNT", 10, low=1)
+            if count < 1:
+                raise KnobError(f"attacker count {count} is out of range (must be >= 1)")
+        except (KnobError, ValueError) as exc:
+            print(f"generator: FAILED: bad attacker count: {exc}", file=sys.stderr, flush=True)
+            return 2
         return run_coordinate(argv[1], count)
     if len(argv) == 5 and argv[0] == "source":
         _role, mode, victim, name = argv[:4]

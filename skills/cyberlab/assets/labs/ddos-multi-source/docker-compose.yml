@@ -5,6 +5,9 @@
 # Knobs: ATTACKERS (active sources, <=10), ATTACK_RATE (conn/s per source), JITTER (inter-arrival only),
 # ATTACK_SECONDS. CIC-IDS2018 per-source rates (7.7-33 conn/s) are DESIGN TARGETS only; any US26 re-run
 # is reported post-hoc. Set CYBERLAB_PROJECT_SUFFIX for parallel runs.
+# expect.json is pinned to these defaults (verify.py reads fixed thresholds): if you change ATTACKERS,
+# ATTACK_RATE or ATTACK_SECONDS, update expect.json to match - attack per-ip.src "min" =
+# round(ATTACK_RATE*ATTACK_SECONDS), "endpoints" and the distinct-ip.src "min" = ATTACKERS - or verify fails.
 name: cyberlab-ddos-multi-source
 networks:
   lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
