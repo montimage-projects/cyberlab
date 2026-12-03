@@ -46,7 +46,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -61,7 +61,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -76,7 +76,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -91,7 +91,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -106,7 +106,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -121,7 +121,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -136,7 +136,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -151,7 +151,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -166,7 +166,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:
@@ -181,7 +181,7 @@ services:
       capture: { condition: service_healthy }
     environment:
       ATTACKERS: "${ATTACKERS:-10}"
-      ATTACK_RATE: "${ATTACK_RATE:-5}"
+      ATTACK_RATE: "${ATTACK_RATE:-8}"
       JITTER: "${JITTER:-0.3}"
       ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"
     volumes:

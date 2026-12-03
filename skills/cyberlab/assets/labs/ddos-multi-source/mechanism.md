@@ -14,7 +14,7 @@ flowchart LR
 
 Each attacker opens exactly K = ATTACK_RATE * ATTACK_SECONDS connections, one fresh SYN per connection, so the pcap shows K attacker-initiated SYNs per source. JITTER perturbs only the spacing between connections and never K, and each source seeds its jitter from its own name so the ten sources are not in lockstep. ATTACKERS caps how many of the ten sources actually send, so the source count is a runtime knob. The generator opens no TCP to the victim, so it never adds to the SYN count; it waits for every attacker's done-file on a shared volume and exits non-zero, naming the attacker, if any wrote a failure marker or did not finish in time. Real containers each get a distinct MAC from Docker, so the ten sources are distinct at layer 2 as well as by ip.src.
 
-The CIC-IDS2018 floods used about 7.7 (HTTP) to 33 (TCP) connections per second per source across ten attackers. Those rates are design targets only: the lab defaults to a conservative 5 conn/s per source to stay reproducible and below the capture's drop threshold, and no threshold is ever tuned on the US26/CIC-IDS2018 evaluation captures. Any US26 re-run is reported as post-hoc.
+The CIC-IDS2018 floods used about 7.7 (HTTP) to 33 (TCP) connections per second per source across ten attackers. Those rates are design targets only: the lab defaults to 8 conn/s per source — at the HTTP-flood low end of the cited 7.7-33 band — to stay reproducible and well below the capture's drop threshold, and no threshold is ever tuned on the US26/CIC-IDS2018 evaluation captures. Any US26 re-run is reported as post-hoc.
 
 ## attack.pcap
 

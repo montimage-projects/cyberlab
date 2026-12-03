@@ -20,7 +20,7 @@ POLICY = os.path.join(SCRIPTS, "lab_policy.py")
 INHIBIT = "com.docker.network.bridge.inhibit_ipv4"
 SUBNET = "198.51.100.0/27"
 VICTIM = "198.51.100.2"
-K = 50   # ATTACK_RATE(5) * ATTACK_SECONDS(10); keep in sync with docker-compose.yml defaults
+K = 80   # ATTACK_RATE(8) * ATTACK_SECONDS(10); keep in sync with docker-compose.yml defaults
 sys.path.insert(0, SCRIPTS)
 import trace_doc
 
@@ -65,7 +65,7 @@ def resolved_compose():
             "image": "python:3.12-slim", "networks": net("198.51.100.%d" % (9 + i)),
             "depends_on": {"victim": {"condition": "service_started"},
                            "capture": {"condition": "service_healthy"}},
-            "environment": ["ATTACKERS=10", "ATTACK_RATE=5", "JITTER=0.3", "ATTACK_SECONDS=10"],
+            "environment": ["ATTACKERS=10", "ATTACK_RATE=8", "JITTER=0.3", "ATTACK_SECONDS=10"],
             "volumes": [bind("flood.py", "/lab/flood.py"), coord],
             "command": ["python", "/lab/flood.py", "source", "attack", "victim", "attacker-%d" % i, str(i)]}
     return {"name": name,
@@ -122,7 +122,7 @@ class Topology(unittest.TestCase):
         self.assertIn("tcp port 80 or icmp", self.compose)
 
     def test_per_source_rate_knobs_are_env_with_defaults(self):
-        self.assertEqual(self.compose.count('ATTACK_RATE: "${ATTACK_RATE:-5}"'), 10)
+        self.assertEqual(self.compose.count('ATTACK_RATE: "${ATTACK_RATE:-8}"'), 10)
         self.assertEqual(self.compose.count('JITTER: "${JITTER:-0.3}"'), 10)
         # ATTACK_SECONDS is set on the 10 attackers and the generator (its wait timeout uses it)
         self.assertEqual(self.compose.count('ATTACK_SECONDS: "${ATTACK_SECONDS:-10}"'), 11)
@@ -244,7 +244,7 @@ class ProvenanceTopology(unittest.TestCase):
         for i in range(1, 11):
             services["attacker-%d" % i] = {
                 "ipv4_address": "198.51.100.%d" % (9 + i),
-                "environment": ["ATTACKERS=10", "ATTACK_RATE=5", "JITTER=0.3", "ATTACK_SECONDS=10"]}
+                "environment": ["ATTACKERS=10", "ATTACK_RATE=8", "JITTER=0.3", "ATTACK_SECONDS=10"]}
         return {"services": services,
                 "addresses": {"attacker-1": {"ipv4": "198.51.100.10"}, "victim": {"ipv4": VICTIM}}}
 
@@ -290,7 +290,7 @@ class ProvenanceTopology(unittest.TestCase):
                 services["attacker-%d" % i] = {
                     "image": "python:3.12-slim",
                     "networks": {"lab": {"ipv4_address": "198.51.100.%d" % (9 + i)}},
-                    "environment": ["ATTACK_RATE=5", "JITTER=0.3", "ATTACK_SECONDS=10"]}
+                    "environment": ["ATTACK_RATE=8", "JITTER=0.3", "ATTACK_SECONDS=10"]}
             ctx = {"lab_name": "ddos", "lab_host_dir": lab, "inspect": [], "image_ids": [],
                    "addresses": {"victim": {"ipv4": VICTIM, "ipv6": "", "mac": "02:00:00:00:00:02"}},
                    "compose": {"services": services}}
