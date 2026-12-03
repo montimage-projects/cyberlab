@@ -1,0 +1,30 @@
+# summary: real Simple-Fuzzer (SFuzz) TCP and UDP modes against a lab web/UDP victim
+# Run: cyberlab run <lab> attack-tcp ; cyberlab run <lab> attack-udp ; cyberlab run <lab> benign
+# Set CYBERLAB_PROJECT_SUFFIX=<unique-name> for parallel test runs.
+name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-sfuzz}
+networks:
+  lab:
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam:
+      config:
+        - subnet: ${CYBERLAB_SUBNET:-198.51.100.128/28}
+services:
+  victim:
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    networks: [lab]
+    volumes: ["./victim_server.py:/lab/victim_server.py:ro"]
+    command: ["python", "/lab/victim_server.py"]
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: ["tcpdump", "-Z", "root", "-i", "eth0", "-B", "32768", "--immediate-mode", "-U", "-w", "/cap/${PCAP:-attack-tcp}.pcap", "arp or icmp or tcp port 80 or udp port 51002 or (ip[6] & 0x20 != 0) or (ip[6:2] & 0x1fff != 0)"]
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-attack-tcp}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./generator-image
+    networks: [lab]
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    command: ["/opt/sfuzz/run_sfuzz.sh", "victim", "${MODE:-attack-tcp}"]

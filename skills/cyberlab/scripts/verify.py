@@ -36,6 +36,12 @@ expectation (write two):
                    {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0", "distinct": "tcp.dstport", "min": 1000}.
   "gap_min": S / "gap_max": S   every interval between consecutive matches is >= / <= S seconds
                    (needs 2 matches), e.g. one attempt every 20 s: "gap_min": 18, "gap_max": 22.
+  "per": F         apply min/max per distinct value of field F (e.g. "tcp.stream"): the count of
+                   every group must satisfy the range, so the smallest group count is checked
+                   against min and the largest against max; counts count_field occurrences when
+                   count_field is set. Use it for per-connection thresholds (renegotiations per
+                   connection) where one group's count must not hide another's. It cannot be
+                   combined with window or distinct in one expectation.
 Relations between events (what a learn-then-detect or host-tagging rule keys on):
   "before_filter": F    count only matches before the first frame matching filter F.
   "after_filter": F     count only matches after the last frame matching filter F; with optional
@@ -65,7 +71,7 @@ import sys
 
 KEYS = {"filter", "min", "max", "endpoints", "count_field", "count_value", "window", "distinct",
         "gap_min", "gap_max", "before_filter", "after_filter", "after_min", "after_max",
-        "same_source_as", "claim", "relation", "after"}
+        "same_source_as", "claim", "relation", "after", "per"}
 RELATIONS = {"tcp.seq_raw == ip.dst"}
 LINKTYPES_OK = ("ether", "linux cooked", "linux-sll", "raw ip", "rawip", "raw")
 
@@ -244,6 +250,13 @@ def main():
             if "window" in e and "distinct" in e:
                 res(False, f"'{flt}': window and distinct measure different things; write two expectations")
                 continue
+            per = e.get("per")
+            if per is not None and not isinstance(per, str):
+                res(False, f"'{flt}': per must name a dissected field, e.g. \"tcp.stream\"")
+                continue
+            if per is not None and ("window" in e or "distinct" in e):
+                res(False, f"'{flt}': per groups the count itself; it cannot combine with window or distinct")
+                continue
             lo, hi, ep = int(e.get("min", 0 if "max" in e else 1)), e.get("max"), e.get("endpoints")
             cf, cv, win, dist = e.get("count_field"), e.get("count_value"), e.get("window"), e.get("distinct")
             gmin, gmax = e.get("gap_min"), e.get("gap_max")
@@ -268,7 +281,7 @@ def main():
             if rel is not None and rel not in RELATIONS:
                 res(False, f"'{flt}': unsupported relation '{rel}' (supported: {', '.join(sorted(RELATIONS))})")
                 continue
-            rows, terr = matches(path, flt, cf, cv, dist, rel) if rel else matches(path, flt, cf, cv, dist)
+            rows, terr = matches(path, flt, cf, cv, dist or per, rel) if rel else matches(path, flt, cf, cv, dist or per)
             if terr:
                 res(False, f"tshark rejects filter '{flt}': {terr}")
                 continue
@@ -306,12 +319,23 @@ def main():
             elif dist:
                 n = len(set().union(*(r[2] for r in rows))) if rows else 0
                 what = f"'{flt}' matches {total} {unit} with {n} distinct {dist} value(s), expected {rng}"
+            elif per:
+                counts = {}
+                for r in rows:
+                    for v in r[2]:
+                        counts[v] = counts.get(v, 0) + r[1]
+                n = min(counts.values()) if counts else 0
+                nhi = max(counts.values()) if counts else 0
+                what = (f"'{flt}' matches {total} {unit} over {len(counts)} {per} value(s), "
+                        f"{n}..{nhi} per value, expected every value in {rng}")
             else:
                 n = sum(r[1] for r in rows)
                 what = f"'{flt}' matches {n} {unit}, expected {rng}"
             if notes:
                 what += "; counted only " + " and ".join(notes)
-            ok = n >= lo and (hi is None or n <= int(hi))
+            if not per:
+                nhi = n
+            ok = n >= lo and (hi is None or nhi <= int(hi))
             if ep:
                 nsrc = len({r[3] for r in rows if r[3]})
                 ok = ok and nsrc >= int(ep)
