@@ -28,6 +28,7 @@ import datetime as dt
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import subprocess
@@ -207,6 +208,148 @@ def image_summary(obj):
 
 # --------------------------------------------------------------------------- provenance
 
+ATTACKER_RE = re.compile(r"attacker(-\d+)?")
+
+
+def env_value(environment, key):
+    """Value of KEY in a compose service's `environment` (a list of "K=V" strings or a dict), or None."""
+    if isinstance(environment, dict):
+        return environment.get(key)
+    if isinstance(environment, list):
+        for item in environment:
+            k, sep, v = str(item).partition("=")
+            if sep and k == key:
+                return v
+    return None
+
+
+def source_syn_rates(path, victim_ip, sources):
+    """Per-source attacker SYN rate to the victim, measured from the pcap: {ip.src: {syns, window_s,
+    rate_cps}}. Counts pure SYNs (syn=1, ack=0) to the victim per source over that source's own
+    first-to-last window; rate is (n-1)/window. Never raises: a missing or failing tshark gives {}."""
+    flt = f"tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst=={victim_ip}"
+    cmd = ["tshark", "-n", "-r", path, "-Y", flt, "-T", "fields",
+           "-E", "separator=/t", "-e", "frame.time_relative", "-e", "ip.src"]
+    try:
+        rc, so, _ = run(cmd)
+    except OSError:
+        return {}
+    if rc != 0:
+        return {}
+    wanted = set(sources)
+    times = collections.defaultdict(list)
+    for line in so.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2 or not parts[1]:
+            continue
+        if wanted and parts[1] not in wanted:
+            continue
+        try:
+            times[parts[1]].append(float(parts[0] or 0))
+        except ValueError:
+            continue
+    out = {}
+    for src, ts in times.items():
+        ts.sort()
+        n = len(ts)
+        window = ts[-1] - ts[0] if n >= 2 else 0.0
+        rate = (n - 1) / window if n >= 2 and window > 0 else 0.0
+        out[src] = {"syns": n, "window_s": round(window, 3), "rate_cps": round(rate, 3)}
+    return out
+
+
+def numeric_knob(value):
+    """A knob value kept only when it parses as a finite number; anything else is None, so a typo in
+    the lab env is never recorded in provenance as if it were a real rate."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(number) else None
+
+
+def attacker_index(name):
+    """N of `attacker-N` (a bare `attacker` is 1), for ordering and the ATTACKERS cut-off."""
+    _, _, n = name.partition("-")
+    return int(n) if n else 1
+
+
+def topology_summary(prov, origin, trace, path):
+    """Multi-source topology and measured per-source rate, for a lab with >= 2 `attacker[-N]` services
+    that set ATTACK_RATE. Returns None for every other lab, so existing labs are unaffected. The target
+    rate, jitter and duration come from the attacker services' `environment` (the run-level `env` holds
+    only MODE/PCAP/CYBERLAB_TIMEOUT). Only the sources that actually send are recorded in `sources`
+    and `source_count`: attacker-1..attacker-ATTACKERS on an attack trace, and attacker-1 alone on a
+    benign trace (the multi-source convention in references/lab-authoring.md); `configured_source_count`
+    keeps the number of attacker services. Measured per-source rates are read from the pcap for attack
+    traces only; a missing or failing tshark just omits them."""
+    services = prov.get("services") or {}
+    addresses = prov.get("addresses") or {}
+
+    def first_ip(value):
+        if isinstance(value, list):
+            return value[0] if value else None
+        return value or None
+
+    attackers = sorted((name for name, sv in services.items()
+                        if ATTACKER_RE.fullmatch(name)
+                        and env_value((sv or {}).get("environment"), "ATTACK_RATE") is not None),
+                       key=attacker_index)
+    if len(attackers) < 2:
+        return None
+
+    def collect(key):
+        vals = sorted({env_value((services.get(n) or {}).get("environment"), key) for n in attackers} - {None})
+        return (vals[0] if len(vals) == 1 else vals) if vals else None
+
+    def numeric(key):
+        val = collect(key)
+        if isinstance(val, list):
+            val = [v for v in val if numeric_knob(v) is not None]
+            return (val[0] if len(val) == 1 else val) if val else None
+        return numeric_knob(val)
+
+    kind = trace_kind(trace, "")
+    knob = numeric("ATTACKERS")
+    if kind == "attack":
+        try:
+            limit = int(knob) if isinstance(knob, str) else None
+        except ValueError:
+            limit = None   # a non-integer or mixed ATTACKERS: keep every configured source
+        active = [n for n in attackers if limit is None or attacker_index(n) <= limit]
+    elif kind == "benign":
+        active = attackers[:1]
+    else:
+        active = list(attackers)
+    sources = []
+    for name in active:
+        sv = services.get(name) or {}
+        ip = first_ip(sv.get("ipv4_address")) or (addresses.get(name) or {}).get("ipv4") or None
+        sources.append({"service": name, "ipv4": ip})
+    source_ips = [s["ipv4"] for s in sources if s["ipv4"]]
+    victim = services.get("victim") or {}
+    victim_ip = first_ip(victim.get("ipv4_address")) or (addresses.get("victim") or {}).get("ipv4") or None
+
+    topo = {
+        "source_count": len(active),
+        "configured_source_count": len(attackers),
+        "attackers": knob,
+        "sources": sources,
+        "victim": {"service": "victim", "ipv4": victim_ip},
+        "shared_mac": False,   # real attacker containers: Docker gives each a distinct MAC
+        "target_rate_cps": numeric("ATTACK_RATE"),
+        "jitter": numeric("JITTER"),
+        "attack_seconds": numeric("ATTACK_SECONDS"),
+    }
+    if origin == "lab capture" and kind == "attack" and victim_ip and source_ips:
+        measured = source_syn_rates(path, victim_ip, source_ips)
+        if measured:
+            topo["measured_per_source"] = measured
+    return topo
+
+
 def cmd_provenance(a):
     try:
         ctx = json.load(sys.stdin)
@@ -288,6 +431,9 @@ def cmd_provenance(a):
                 others[n] = sha256(os.path.join(a.lab, "out", n))
         if others:
             prov["lab_traces_at_generation"] = others
+    topo = topology_summary(prov, a.origin, a.trace, path)
+    if topo:
+        prov["topology"] = topo
     write_atomic(os.path.join(a.lab, "out", a.trace[:-5] + ".provenance.json"),
                  json.dumps(prov, indent=1, ensure_ascii=False) + "\n")
     print(f"{frames} {digest}")

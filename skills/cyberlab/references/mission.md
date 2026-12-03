@@ -39,7 +39,7 @@ When the request comes from another skill or agent, derive every line from that 
 
 - One mission serves **one** task: one attack (its attack traces and the benign traffic it must stay silent on), or one protocol's traffic for a parser. Inside that task, add as many traces as the work needs: attack variants, thresholds, error cases, more benign profiles, another message type.
 - A second attack, protocol or unrelated tool is a second mission with its own lab directory.
-- A lab has **one victim, one generator and one capture** sidecar. No IDS, DPI engine, SIEM or dashboard in the lab: the consumer replays the traces with its own tools afterwards.
+- A lab has **one victim, one capture** sidecar and a single gating **generator** the run waits on; a multi-source mission may add further source services (`client-a`, `attacker-1` …) alongside that generator, as `multi-client-baseline` and `ddos-multi-source` do. No IDS, DPI engine, SIEM or dashboard in the lab: the consumer replays the traces with its own tools afterwards.
 - Prefer the template closest to the goal and change as little as possible.
 
 ## Output location
@@ -211,8 +211,11 @@ Every document a mission produces explains with diagrams first. `mechanism.md` c
 | **Protocol capture** (parser/plugin) | `capture.pcap` | the protocol's payload frames under its parent, `endpoints: 2` (both directions), each message type the consumer named, `max_frames` 10000 |
 | **Variant set** (one attack, several encodings) | `attack.pcap` holding every variant, `benign.pcap` | one expectation per variant marker |
 | **Growing set** (a reused lab) | the traces above plus one per later request: `attack-<variant>.pcap`, `benign-<profile>.pcap`, `capture-<case>.pcap` | each new trace gets its own entry; existing entries stay as they are |
+| **Multi-source topology** (many sources, per-source rate) | `attack.pcap` with N pinned source services, `benign.pcap` single-source | attack: `per: ip.src` with `min` K and `endpoints: N`, a `distinct: ip.src` `min: N` guard, and a subnet guard `max: 0` for any ip.src outside the lab subnet; benign: a single-source positive and `distinct: ip.src` at most 1 |
 
 A variant set fits one trace when the consumer wants all variants at once; split them into one trace per variant when the consumer tests them separately.
+
+For **multi-source topology**, add N source services (`attacker-1` … `attacker-N`) alongside the single gating `generator` the run waits on, each pinned to a distinct address in the lab subnet (size the subnet for N hosts: a `/27` holds 30). Set the per-source rate and jitter through env (`ATTACK_RATE`, `JITTER`, `ATTACK_SECONDS`), so each source opens K = `ATTACK_RATE`×`ATTACK_SECONDS` connections with jitter applied only to the inter-arrival spacing and never to K, and `ATTACKERS` caps how many sources send so the count is a runtime knob. The `generator` coordinates the sources — waiting for every one via done-files on a shared volume — and opens no traffic itself, so the run still gates on one service while the flood comes from N sources. The provenance records the topology (source count and addresses) and the measured per-source rate read back from the pcap. Real per-source rates from a public dataset are design targets only; never tune a threshold on an evaluation capture, and report any re-run against one as post-hoc.
 
 For **baseline then deviation**, state the learning-window length T on each `Traces:` line and check that exact boundary in `expect.json` with `frame.time_relative`: positive baseline evidence before T, the deviation absent before T and present after it, and a benign twin whose baseline continues after T without the deviation. When the deviation is a rate, use the same `window` width on both sides of the pair so the rate comparison is meaningful.
 

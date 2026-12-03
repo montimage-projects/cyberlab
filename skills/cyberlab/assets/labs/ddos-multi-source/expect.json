@@ -1,0 +1,54 @@
+{
+  "max_frames": 20000,
+  "traces": {
+    "attack.pcap": [
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.2",
+        "per": "ip.src",
+        "min": 80,
+        "endpoints": 10,
+        "claim": "each of 10 low-rate sources opens at least 80 connections (ATTACK_RATE*ATTACK_SECONDS) to the victim"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.2",
+        "distinct": "ip.src",
+        "min": 10,
+        "claim": "at least 10 distinct attacker source addresses flood the victim"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network, no external egress)"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.2",
+        "min": 10,
+        "claim": "the victim nginx answers the flood connections with real HTTP 200 responses"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.2",
+        "min": 1,
+        "claim": "the benign client sends a few ordinary HTTP requests to the victim"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.2",
+        "distinct": "ip.src",
+        "max": 1,
+        "claim": "benign traffic comes from a single source, not a 10-source flood"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.2",
+        "per": "ip.src",
+        "max": 15,
+        "claim": "each benign source stays well below the per-source flood threshold of 80"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ]
+  }
+}
