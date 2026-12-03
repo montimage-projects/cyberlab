@@ -1,0 +1,15 @@
+{
+  "max_frames": 10000,
+  "traces": {
+    "attack.pcap": [
+      {"filter": "udp.dstport == 1900 && ip.src == 198.51.100.50 && ip.dst == 198.51.100.51 && udp.payload contains \"M-SEARCH\"", "min": 20, "claim": "the reflector receives M-SEARCH requests whose source is the victim even though the victim did not send them"},
+      {"filter": "udp.srcport == 1900 && ip.src == 198.51.100.51 && ip.dst == 198.51.100.50 && !icmp", "min": 20, "claim": "the reflector amplifies spoofed requests into SSDP responses to the victim"},
+      {"filter": "udp.srcport == 1900 && ip.src == 198.51.100.51 && ip.dst == 198.51.100.50 && !icmp", "ratio_filter": "udp.dstport == 1900 && ip.src == 198.51.100.50 && ip.dst == 198.51.100.51 && udp.payload contains \"M-SEARCH\"", "ratio_field": "udp.length", "min": 2, "claim": "SSDP replies to the victim are larger than the spoofed M-SEARCH requests that produced them"}
+    ],
+    "benign.pcap": [
+      {"filter": "udp.dstport == 1900 && ip.src == 198.51.100.50 && ip.dst == 239.255.255.250 && udp.payload contains \"M-SEARCH\"", "min": 1, "max": 1, "claim": "the victim itself sends one ordinary multicast SSDP discovery"},
+      {"filter": "udp.srcport == 1900 && ip.src == 198.51.100.51 && ip.dst == 198.51.100.50 && !icmp", "min": 1, "claim": "the reflector answers the ordinary discovery"},
+      {"filter": "udp.dstport == 1900 && ip.src == 198.51.100.50 && ip.dst == 198.51.100.51 && udp.payload contains \"M-SEARCH\"", "max": 0, "claim": "benign mode contains no spoofed unicast M-SEARCH to the reflector"}
+    ]
+  }
+}

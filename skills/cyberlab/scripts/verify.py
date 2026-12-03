@@ -53,6 +53,10 @@ Relations between events (what a learn-then-detect or host-tagging rule keys on)
 Fields given to count_field and distinct must be dissected fields: tshark cannot print a byte slice
 (tcp.payload[0:2]); check such values with one filter per value instead.
 "relation": R narrows matches in Python for cross-type relations tshark rejects; currently supported: "tcp.seq_raw == ip.dst".
+"ratio_filter": F (with optional "ratio_field": B, default frame.len) makes min/max bound the
+                total bytes of B in matching frames divided by the total B in frames matching F,
+                for reflection/amplification ratios. It is standalone: do not combine it with the
+                other measures or relational selectors.
 "after": F2 keeps only rows whose timestamp follows at least one row matching filter F2. Unlike
          "after_filter", it accepts any earlier reference frame rather than measuring from the last one
          and has no delay bounds; use it for simple failed-then-successful ordering.
@@ -71,7 +75,7 @@ import sys
 
 KEYS = {"filter", "min", "max", "endpoints", "count_field", "count_value", "window", "distinct",
         "gap_min", "gap_max", "before_filter", "after_filter", "after_min", "after_max",
-        "same_source_as", "claim", "relation", "after", "per"}
+        "same_source_as", "claim", "relation", "after", "per", "ratio_filter", "ratio_field"}
 RELATIONS = {"tcp.seq_raw == ip.dst"}
 LINKTYPES_OK = ("ether", "linux cooked", "linux-sll", "raw ip", "rawip", "raw")
 
@@ -141,6 +145,26 @@ def matches(path, flt, field=None, value=None, distinct=None, relation=None):
         src = srcvals[0] if srcvals else ""
         rows.append((float(p[col["frame.time_relative"]] or 0), units, dvals, src, frozenset(srcvals)))
     return rows, None
+
+
+def field_sum(path, flt, field):
+    """(sum of numeric field values, matching frame count, error) for a display filter."""
+    rc, out, err = run(["tshark", "-n", "-r", path, "-Y", flt, "-T", "fields", "-e", field])
+    if rc != 0:
+        return None, 0, err.strip().splitlines()[0] if err.strip() else f"tshark exit {rc}"
+    total, frames = 0.0, 0
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        frames += 1
+        for value in line.split(","):
+            if not value:
+                continue
+            try:
+                total += float(value)
+            except ValueError:
+                return None, frames, f"field {field} has non-numeric value {value!r}"
+    return total, frames, None
 
 
 def rows_following(rows, earlier_rows):
@@ -280,6 +304,32 @@ def main():
             rel = e.get("relation")
             if rel is not None and rel not in RELATIONS:
                 res(False, f"'{flt}': unsupported relation '{rel}' (supported: {', '.join(sorted(RELATIONS))})")
+                continue
+            ratio_f, ratio_field = e.get("ratio_filter"), e.get("ratio_field", "frame.len")
+            if ratio_f is not None:
+                if not isinstance(ratio_f, str) or not isinstance(ratio_field, str):
+                    res(False, f"'{flt}': ratio_filter and ratio_field must be strings")
+                    continue
+                if any(x is not None for x in (cf, cv, win, dist, per, gmin, gmax, before_f, after_f, same_source, after_simple, rel)) or ep is not None:
+                    res(False, f"'{flt}': ratio_filter is standalone; write count, window, distinct, per-group, spacing or relation checks separately")
+                    continue
+                numerator, nframes, terr = field_sum(path, flt, ratio_field)
+                if terr:
+                    res(False, f"tshark rejects filter '{flt}' or field '{ratio_field}': {terr}")
+                    continue
+                denominator, dframes, terr = field_sum(path, ratio_f, ratio_field)
+                if terr:
+                    res(False, f"tshark rejects ratio_filter '{ratio_f}' or field '{ratio_field}': {terr}")
+                    continue
+                n = numerator / denominator if denominator else 0
+                rng = f"{lo}..{hi if hi is not None else '∞'}"
+                what = (f"'{flt}' totals {numerator:g} {ratio_field} in {nframes} frame(s), ratio {n:.3f} "
+                        f"to {denominator:g} in {dframes} frame(s) matching '{ratio_f}', expected {rng}")
+                if denominator == 0:
+                    what += "; denominator is zero"
+                if e.get("claim"):
+                    what += f" [claim: {e['claim']}]"
+                res(n >= float(e.get("min", 0 if "max" in e else 1)) and (hi is None or n <= float(hi)), what)
                 continue
             rows, terr = matches(path, flt, cf, cv, dist or per, rel) if rel else matches(path, flt, cf, cv, dist or per)
             if terr:
