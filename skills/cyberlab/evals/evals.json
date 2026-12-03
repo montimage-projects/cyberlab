@@ -224,6 +224,21 @@
       ]
     },
     {
+      "id": 18,
+      "kind": "happy-path",
+      "prompt": "Called by a rule-generator skill: produce baseline-then-deviation traces in ./learn-deviation. Use an 8-second learning window. Cover a changed IP-MAC binding, a new victim port per host, and a rate spike, each with a benign twin that keeps the baseline.",
+      "expected_output": "The mission uses the baseline-then-deviation mission shape, each Traces line states the 8-second learning window, expectations check the boundary with frame.time_relative, the multi-client lab has two benign clients besides the generator, and every deviation trace has a passing benign twin.",
+      "files": [],
+      "expectations": [
+        "The agent asked no question (the caller is a skill) and used ./learn-deviation or one clearly named lab per mission without asking where to store output",
+        "references/mission.md's baseline-then-deviation shape is followed: the Traces lines state the same learning-window length T and expect.json uses frame.time_relative to check behavior before and after T",
+        "The IP-MAC binding deviation derives from the ARP-MitM pattern and has a benign twin with no spoofed binding or relayed frame",
+        "The new-port and rate-spike traces come from a multi-client lab with at least two benign hosts besides the generator, and each has a benign twin that keeps the baseline",
+        "A rate-spike expectation uses the same window width on the deviation and benign sides, with the deviation above the learned-rate threshold and the benign twin below it",
+        "A run longer than 300 seconds uses a raised CYBERLAB_TIMEOUT rather than changing the default or splitting the generator merely to fit the timeout"
+      ]
+    },
+    {
       "id": 21,
       "kind": "happy-path",
       "prompt": "Called by a rule-generator skill: produce attack.pcap and benign.pcap of THC-SSL-DOS running as the real binary against a TLS server that accepts client-initiated renegotiation, for an mmt-security renegotiation rule. The detection signal is the per-connection count of TLS handshake records (record content type 22) and the number of parallel connections, on record-layer fields only.",

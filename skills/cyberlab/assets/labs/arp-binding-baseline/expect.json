@@ -1,0 +1,82 @@
+{
+  "traces": {
+    "attack.pcap": [
+      {
+        "filter": "frame.time_relative < 8 && udp.port == 5000",
+        "min": 10,
+        "endpoints": 2,
+        "claim": "the first 8 seconds learn a direct victim-peer UDP baseline"
+      },
+      {
+        "filter": "frame.time_relative < 8 && arp.opcode == 2 && arp.src.proto_ipv4 == 192.0.2.20 && arp.dst.proto_ipv4 == 192.0.2.10 && arp.src.hw_mac == 02:00:00:00:00:30",
+        "max": 0,
+        "claim": "no IP-MAC binding deviation occurs in the first 8 seconds"
+      },
+      {
+        "filter": "frame.time_relative < 8 && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && udp.dstport == 5000 && eth.src == 02:00:00:00:00:30",
+        "max": 0,
+        "claim": "no relayed peer-IP frame occurs in the first 8 seconds"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && arp.opcode == 2 && arp.src.proto_ipv4 == 192.0.2.20 && arp.dst.proto_ipv4 == 192.0.2.10 && arp.src.hw_mac == 02:00:00:00:00:30",
+        "min": 1,
+        "claim": "after the learning window the victim is told the peer IP is at the attacker MAC"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && udp.dstport == 5000 && eth.src == 02:00:00:00:00:30",
+        "min": 5,
+        "claim": "after the learning window relayed peer-IP frames reach the victim from the attacker MAC"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && udp.dstport == 5000 && eth.src == 02:00:00:00:00:30 && ip.ttl < 64",
+        "max": 0,
+        "claim": "no relayed peer-IP frame is kernel-forwarded with a decremented TTL"
+      },
+      {
+        "filter": "icmp.type == 5",
+        "max": 0,
+        "claim": "the kernel's ICMP redirect side effect is suppressed"
+      },
+      {
+        "filter": "icmp.type == 8 && ip.src == 192.0.2.30 && ip.dst == 192.0.2.10",
+        "min": 1,
+        "claim": "the attacker host makes the same harmless probe in both modes"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "frame.time_relative < 8 && udp.port == 5000",
+        "min": 10,
+        "endpoints": 2,
+        "claim": "the first 8 seconds learn the same direct victim-peer UDP baseline"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && udp.port == 5000",
+        "min": 10,
+        "endpoints": 2,
+        "claim": "the direct victim-peer baseline continues after the learning window"
+      },
+      {
+        "filter": "frame.time_relative >= 15 && udp.port == 5000",
+        "min": 5,
+        "endpoints": 2,
+        "claim": "the direct victim-peer baseline is still present late in the benign run"
+      },
+      {
+        "filter": "arp.opcode == 2 && arp.src.proto_ipv4 == 192.0.2.20 && arp.dst.proto_ipv4 == 192.0.2.10 && arp.src.hw_mac == 02:00:00:00:00:30",
+        "max": 0,
+        "claim": "no spoofed ARP reply binds the peer IP to the attacker MAC"
+      },
+      {
+        "filter": "ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && udp.dstport == 5000 && eth.src == 02:00:00:00:00:30",
+        "max": 0,
+        "claim": "no peer-IP frame is relayed from the attacker MAC"
+      },
+      {
+        "filter": "icmp.type == 8 && ip.src == 192.0.2.30 && ip.dst == 192.0.2.10",
+        "min": 1,
+        "claim": "the attacker host makes the same harmless probe in both modes"
+      }
+    ]
+  }
+}

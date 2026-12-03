@@ -1,0 +1,52 @@
+# summary: baseline-then-deviation multi-client HTTP lab: two benign clients keep the baseline while the generator adds a new victim port or spikes its rate
+# Run: cyberlab run <lab> new-port ; cyberlab run <lab> new-port-benign ; cyberlab run <lab> rate-spike ; cyberlab run <lab> rate-spike-benign
+name: cyberlab-multi-client-baseline
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 192.0.2.128/25 } ] }   # RFC 5737 TEST-NET stand-in range
+services:
+  victim:
+    image: nginx:1.27-alpine
+    networks: { lab: { ipv4_address: 192.0.2.140 } }
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-new-port}.pcap tcp port 80 or tcp port 8080 or icmp
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-new-port}.pcap"], interval: 1s, retries: 30 }
+  client-a:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 192.0.2.142 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      LEARN_SECONDS: "${LEARN_SECONDS:-8}"
+      DEVIATION_SECONDS: "${DEVIATION_SECONDS:-8}"
+    volumes: ["./baseline_client.py:/lab/baseline_client.py:ro"]
+    command: python /lab/baseline_client.py victim ${MODE:-new-port} client-a
+  client-b:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 192.0.2.143 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      LEARN_SECONDS: "${LEARN_SECONDS:-8}"
+      DEVIATION_SECONDS: "${DEVIATION_SECONDS:-8}"
+    volumes: ["./baseline_client.py:/lab/baseline_client.py:ro"]
+    command: python /lab/baseline_client.py victim ${MODE:-new-port} client-b
+  generator:
+    image: python:3.12-slim
+    networks: { lab: { ipv4_address: 192.0.2.141 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      LEARN_SECONDS: "${LEARN_SECONDS:-8}"
+      DEVIATION_SECONDS: "${DEVIATION_SECONDS:-8}"
+    volumes: ["./baseline_client.py:/lab/baseline_client.py:ro"]
+    command: python /lab/baseline_client.py victim ${MODE:-new-port} generator

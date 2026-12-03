@@ -1,0 +1,137 @@
+{
+  "traces": {
+    "new-port.pcap": [
+      {
+        "filter": "frame.time_relative < 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "the first 8 seconds learn a port-80 baseline from the generator and both benign clients"
+      },
+      {
+        "filter": "frame.time_relative < 8 && http.response.code == 200 && ip.src == 192.0.2.140",
+        "min": 4,
+        "claim": "the victim returns real HTTP 200 responses during the learning window"
+      },
+      {
+        "filter": "frame.time_relative < 8 && tcp.dstport == 8080",
+        "max": 0,
+        "claim": "no new-port deviation occurs in the first 8 seconds"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && http.request && tcp.dstport == 8080 && ip.src == 192.0.2.141",
+        "min": 3,
+        "claim": "after the learning window the generator uses the victim's new port 8080"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "the generator and both benign clients keep the port-80 baseline after the learning window"
+      },
+      {
+        "filter": "frame.time_relative >= 15 && http.request && tcp.dstport == 80",
+        "min": 3,
+        "endpoints": 3,
+        "claim": "all three hosts are still maintaining the port-80 baseline late in the run"
+      }
+    ],
+    "new-port-benign.pcap": [
+      {
+        "filter": "frame.time_relative < 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "the first 8 seconds learn the same port-80 baseline from three hosts"
+      },
+      {
+        "filter": "frame.time_relative < 8 && http.response.code == 200 && ip.src == 192.0.2.140",
+        "min": 4,
+        "claim": "the victim returns real HTTP 200 responses during the learning window"
+      },
+      {
+        "filter": "tcp.dstport == 8080",
+        "max": 0,
+        "claim": "the benign twin never uses the victim's new port 8080"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "all three hosts keep the port-80 baseline after the learning window"
+      },
+      {
+        "filter": "frame.time_relative >= 15 && http.request && tcp.dstport == 80",
+        "min": 3,
+        "endpoints": 3,
+        "claim": "all three hosts are still maintaining the port-80 baseline late in the run"
+      }
+    ],
+    "rate-spike.pcap": [
+      {
+        "filter": "frame.time_relative < 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "the first 8 seconds learn a rate baseline from the generator and both benign clients"
+      },
+      {
+        "filter": "frame.time_relative < 8 && http.response.code == 200 && ip.src == 192.0.2.140",
+        "min": 4,
+        "claim": "the victim returns real HTTP 200 responses during the learning window"
+      },
+      {
+        "filter": "frame.time_relative < 8 && http.request && ip.src == 192.0.2.141",
+        "window": 5,
+        "max": 13,
+        "claim": "the generator stays at the learned baseline rate in every 5-second window before 8 seconds"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && http.request && ip.src == 192.0.2.141",
+        "window": 5,
+        "min": 18,
+        "claim": "after the learning window the generator spikes above the learned rate in a 5-second window"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "both benign clients keep sending baseline traffic while the generator spikes"
+      },
+      {
+        "filter": "frame.time_relative >= 15 && http.request && tcp.dstport == 80",
+        "min": 3,
+        "endpoints": 3,
+        "claim": "all three hosts are still maintaining the port-80 baseline late in the run"
+      }
+    ],
+    "rate-spike-benign.pcap": [
+      {
+        "filter": "frame.time_relative < 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "the first 8 seconds learn the same rate baseline from three hosts"
+      },
+      {
+        "filter": "frame.time_relative < 8 && http.response.code == 200 && ip.src == 192.0.2.140",
+        "min": 4,
+        "claim": "the victim returns real HTTP 200 responses during the learning window"
+      },
+      {
+        "filter": "http.request && ip.src == 192.0.2.141",
+        "window": 5,
+        "max": 13,
+        "claim": "the benign twin keeps the generator below the spike threshold in every 5-second window"
+      },
+      {
+        "filter": "frame.time_relative >= 8 && http.request && tcp.dstport == 80",
+        "min": 8,
+        "endpoints": 3,
+        "claim": "all three hosts keep the baseline after the learning window"
+      },
+      {
+        "filter": "frame.time_relative >= 15 && http.request && tcp.dstport == 80",
+        "min": 3,
+        "endpoints": 3,
+        "claim": "all three hosts are still maintaining the port-80 baseline late in the run"
+      }
+    ]
+  }
+}

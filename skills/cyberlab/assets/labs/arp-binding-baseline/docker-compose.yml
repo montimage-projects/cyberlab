@@ -1,0 +1,88 @@
+# summary: baseline-then-deviation ARP binding change: direct UDP is learned first, then a userspace Scapy relay starts; benign stays direct
+# Run: cyberlab run <lab> attack ; cyberlab run <lab> benign
+# Contract: no sysctls or privileged mode; cap_add NET_RAW/NET_ADMIN lets the userspace relay block kernel forwarding artifacts.
+name: cyberlab-arp-binding-baseline
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 192.0.2.0/25 } ] }   # RFC 5737 TEST-NET stand-in range
+services:
+  victim:
+    image: python:3.12-slim
+    cap_add: [NET_ADMIN]
+    networks: { lab: { ipv4_address: 192.0.2.10 } }
+    environment:
+      VICTIM_IP: 192.0.2.10
+      PEER_IP: 192.0.2.20
+    volumes: ["./udp_echo.py:/lab/udp_echo.py:ro"]
+    command: python /lab/udp_echo.py victim
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command:
+      - tcpdump
+      - -Z
+      - root
+      - -i
+      - eth0
+      - -B
+      - "32768"
+      - --immediate-mode
+      - -U
+      - -w
+      - /cap/${PCAP:-attack}.pcap
+      - "("
+      - arp
+      - or
+      - icmp
+      - or
+      - udp
+      - port
+      - "5000"
+      - ")"
+      - and
+      - "("
+      - ether
+      - src
+      - 02:00:00:00:00:10
+      - or
+      - ether
+      - src
+      - 02:00:00:00:00:20
+      - or
+      - ether
+      - src
+      - 02:00:00:00:00:30
+      - ")"
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-attack}.pcap"], interval: 1s, retries: 30 }
+  peer:
+    image: python:3.12-slim
+    cap_add: [NET_ADMIN]
+    networks: { lab: { ipv4_address: 192.0.2.20 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      VICTIM_IP: 192.0.2.10
+      PEER_IP: 192.0.2.20
+      STREAM_SECONDS: "${STREAM_SECONDS:-20}"
+    volumes: ["./udp_echo.py:/lab/udp_echo.py:ro"]
+    command: python /lab/udp_echo.py peer
+  generator:
+    build: ./generator-image
+    cap_add: [NET_RAW, NET_ADMIN]
+    networks: { lab: { ipv4_address: 192.0.2.30 } }
+    depends_on:
+      victim: { condition: service_started }
+      peer: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      VICTIM_IP: 192.0.2.10
+      PEER_IP: 192.0.2.20
+      ATTACKER_IP: 192.0.2.30
+      DIRECT_SECONDS: "${DIRECT_SECONDS:-8}"
+      RELAY_SECONDS: "${RELAY_SECONDS:-8}"
+    volumes: ["./arp_mitm.py:/lab/arp_mitm.py:ro"]
+    command: python /lab/arp_mitm.py ${MODE:-attack}
