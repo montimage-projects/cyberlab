@@ -52,6 +52,12 @@
         "claim": "the direct victim-peer baseline continues after the learning window"
       },
       {
+        "filter": "frame.time_relative >= 15 && udp.port == 5000",
+        "min": 5,
+        "endpoints": 2,
+        "claim": "the direct victim-peer baseline is still present late in the benign run"
+      },
+      {
         "filter": "arp.opcode == 2 && arp.src.proto_ipv4 == 192.0.2.20 && arp.dst.proto_ipv4 == 192.0.2.10 && arp.src.hw_mac == 02:00:00:00:00:30",
         "max": 0,
         "claim": "no spoofed ARP reply binds the peer IP to the attacker MAC"

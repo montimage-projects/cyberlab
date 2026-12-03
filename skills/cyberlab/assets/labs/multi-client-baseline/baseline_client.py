@@ -22,11 +22,15 @@ def http_get(host, port, path="/"):
         with socket.create_connection((host, port), timeout=1.5) as sock:
             sock.settimeout(1.5)
             sock.sendall(request)
-            while sock.recv(4096):
-                pass
+            response = bytearray()
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                response.extend(chunk)
     except OSError:
         return False
-    return True
+    return response.startswith((b"HTTP/1.1 200", b"HTTP/1.0 200"))
 
 
 def pace(duration, interval, action):

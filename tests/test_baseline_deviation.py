@@ -3,11 +3,13 @@
 Run from the repo root: python3 -m unittest discover -s tests
 These tests read template files only; live capture behavior is checked by cyberlab on Docker.
 """
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LABS = os.path.join(ROOT, "skills", "cyberlab", "assets", "labs")
@@ -15,6 +17,10 @@ ARP_LAB = os.path.join(LABS, "arp-binding-baseline")
 MULTI_LAB = os.path.join(LABS, "multi-client-baseline")
 sys.path.insert(0, os.path.join(ROOT, "skills", "cyberlab", "scripts"))
 import trace_doc
+
+spec = importlib.util.spec_from_file_location("baseline_client_issue32", os.path.join(MULTI_LAB, "baseline_client.py"))
+baseline_client = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(baseline_client)
 
 
 def read(lab, name):
@@ -118,6 +124,7 @@ class MultiClientExpectations(unittest.TestCase):
         post = next(row for row in attack if "frame.time_relative >= 8" in row["filter"] and "tcp.dstport == 8080" in row["filter"])
         benign = next(row for row in self.expect["new-port-benign.pcap"] if row["filter"] == "tcp.dstport == 8080")
         self.assertEqual(pre["max"], 0)
+        self.assertIn("http.request", post["filter"])
         self.assertGreaterEqual(post["min"], 3)
         self.assertEqual(benign["max"], 0)
 
@@ -137,6 +144,34 @@ class MultiClientExpectations(unittest.TestCase):
             with self.subTest(trace=trace):
                 baseline = next(row for row in rows if row["filter"] == "frame.time_relative < 8 && http.request && tcp.dstport == 80")
                 self.assertEqual(baseline["endpoints"], 3)
+
+    def test_every_trace_requires_victim_responses_and_late_baseline(self):
+        for trace, rows in self.expect.items():
+            with self.subTest(trace=trace):
+                response = next(row for row in rows if row["filter"] == "frame.time_relative < 8 && http.response.code == 200 && ip.src == 192.0.2.140")
+                self.assertGreaterEqual(response["min"], 4)
+                late = next(row for row in rows if row["filter"] == "frame.time_relative >= 15 && http.request && tcp.dstport == 80")
+                self.assertEqual(late["endpoints"], 3)
+
+    def test_http_get_requires_an_http_200_response(self):
+        class FakeSocket:
+            def __init__(self, payload):
+                self.payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def settimeout(self, _seconds):
+                pass
+            def sendall(self, _request):
+                pass
+            def recv(self, _size):
+                payload, self.payload = self.payload, b""
+                return payload
+
+        for payload, expected in ((b"HTTP/1.1 200 OK\r\n\r\nok\n", True), (b"", False), (b"not-http", False)):
+            with self.subTest(payload=payload), mock.patch.object(baseline_client.socket, "create_connection", return_value=FakeSocket(payload)):
+                self.assertIs(baseline_client.http_get("victim", 80), expected)
 
 
 class ScriptsAndDocumentation(unittest.TestCase):
@@ -160,6 +195,11 @@ class ScriptsAndDocumentation(unittest.TestCase):
                 self.assertGreaterEqual(len(trace_lines), 2)
                 for line in trace_lines:
                     self.assertIn("8-second learning window", line)
+        arp_mission = read(ARP_LAB, "mission.md")
+        standards = next(line for line in arp_mission.splitlines() if line.startswith("- Standards:"))
+        self.assertNotIn("CAPEC-94 / ATT&CK", standards)
+        self.assertIn("CAPEC-94 Adversary in the Middle", standards)
+        self.assertIn("ATT&CK T1557.002 Adversary-in-the-Middle: ARP Cache Poisoning", standards)
 
     def test_mermaid_blocks_pass_the_repo_lint(self):
         for lab in (ARP_LAB, MULTI_LAB):
@@ -175,7 +215,7 @@ class ScriptsAndDocumentation(unittest.TestCase):
         self.assertIn("**Baseline then deviation**", mission_ref)
         self.assertIn("frame.time_relative", mission_ref)
         skill = read(os.path.join(ROOT, "skills", "cyberlab"), "SKILL.md")
-        self.assertIn("CYBERLAB_TIMEOUT=600 cyberlab run <lab> <mode>", skill)
+        self.assertIn("CYBERLAB_TIMEOUT=600 $S/cyberlab run <lab> <mode>", skill)
         with open(os.path.join(ROOT, "skills", "cyberlab", "evals", "evals.json"), encoding="utf-8") as fh:
             ids = [row["id"] for row in json.load(fh)["evals"]]
         self.assertIn(18, ids)

@@ -3,7 +3,7 @@
 - Scope: one victim UDP receiver, one benign peer and one attacker/generator on an internal TEST-NET Docker network; a direct victim-peer baseline is learned before the attacker changes the peer IP's observed MAC binding.
 - Consumer: `montimage-projects/security-rule-generator` baseline-learning rules that learn the first seconds of a trace and then detect an IP-MAC binding change.
 - Protocol: UDP over port 5000, broadcast and unicast ARP, and one harmless ICMP probe.
-- Standards: RFC 826 (ARP); CAPEC-94 / ATT&CK T1557.002 (ARP cache poisoning as adversary-in-the-middle).
+- Standards: RFC 826 An Ethernet Address Resolution Protocol (RFC 826); CAPEC-94 Adversary in the Middle (AiTM) (CAPEC); ATT&CK T1557.002 Adversary-in-the-Middle: ARP Cache Poisoning (ATT&CK).
 - Method: real containers generate the traffic. The peer streams UDP to the victim for a learning window of at least 8 seconds; the attacker then either poisons both ARP caches and relays in userspace or leaves the stream direct in the benign twin.
 - Traces: `attack.pcap` — an 8-second learning window with a direct victim-peer UDP baseline and no IP-MAC binding deviation, followed by forged ARP replies binding the peer IP to the attacker MAC and relayed stream frames.
 - Traces: `benign.pcap` — the same hosts and 8-second learning window, with the direct victim-peer baseline maintained for the whole run and no binding deviation.
