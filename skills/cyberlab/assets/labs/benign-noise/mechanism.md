@@ -36,7 +36,7 @@ Fixed values that are not knobs: the image's nginx closes an idle keep-alive con
 
 ## Patterns from #91
 
-Each scenario reproduces a false-positive pattern described in montimage-projects/security-rule-generator#91 (`examples/2026-12-02-attack-us26/evidence/fp/README.md`); only the described behaviour is used, never the dataset's counts. Whether a rule fires on these traces is measured by a separate post-hoc replay, never by tuning these defaults.
+Each scenario reproduces a false-positive pattern described in montimage-projects/security-rule-generator#91 (`examples/2026-12-02-attack-us26/evidence/fp/README.md`); only the described behaviour is used, never the dataset's counts. Whether a rule fires on these traces is measured by a separate post-hoc replay, never by tuning these defaults: `examples/2026-12-03-benign-noise-posthoc/README.md` holds the first one.
 
 | Scenario | #91 pattern | #91 rules to re-test |
 |---|---|---|

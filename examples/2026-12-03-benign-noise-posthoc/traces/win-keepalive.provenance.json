@@ -1,0 +1,189 @@
+{
+ "trace": "win-keepalive.pcap",
+ "origin": "lab capture",
+ "generator": "benign-noise-lab mode win-keepalive",
+ "lab": "benign-noise-lab",
+ "created_at": "2026-12-03T14:12:23Z",
+ "frames": 72,
+ "sha256": "5ed7d5fdd45b585fc42110588f7ae0f48129411f3aa76fe28fb21ae93d143059",
+ "project": "cyberlab-benign-noise-lab",
+ "generator_exit": 0,
+ "dropped": 0,
+ "images": [
+  "cyberlab/tools:local@sha256:2dfcb122f1c2",
+  "nginx:1.27-alpine@sha256:65645c7bb6a0",
+  "python:3.12-slim@sha256:5e2bdb1b0d54"
+ ],
+ "addresses": {
+  "generator": {
+   "ipv4": "198.51.100.163",
+   "ipv6": "",
+   "mac": "ce:11:62:c1:4c:12"
+  },
+  "victim": {
+   "ipv4": "198.51.100.162",
+   "ipv6": "",
+   "mac": "0a:82:d2:f0:59:e1"
+  }
+ },
+ "cyberlab_version": "1.6.0",
+ "command": "cyberlab run <lab> win-keepalive",
+ "env": {
+  "MODE": "win-keepalive",
+  "PCAP": "win-keepalive",
+  "CYBERLAB_TIMEOUT": "300"
+ },
+ "inputs": {
+  "benign_noise.py": "a52f1e74c6e458a44fa7dfc22b71d9cbd73f95258c9d8fcbe286d216da0e9110",
+  "docker-compose.yml": "5be0f8572e3b85c09c811befc783190c63bf83b3d0bd44ce0a9e6f0c0f03bf09",
+  "nginx.conf": "22b2bc25e5ce81cc99b576e08f2ca569dc3e45c8cab3ecdd8995ccd004e2c1e8"
+ },
+ "inputs_recorded": "at generation",
+ "services": {
+  "capture": {
+   "image": "cyberlab/tools:local",
+   "command": [
+    "tcpdump",
+    "-Z",
+    "root",
+    "-i",
+    "eth0",
+    "-B",
+    "32768",
+    "--immediate-mode",
+    "-U",
+    "-w",
+    "/cap/win-keepalive.pcap",
+    "tcp",
+    "or",
+    "udp",
+    "port",
+    "53",
+    "or",
+    "icmp"
+   ],
+   "network_mode": "service:victim"
+  },
+  "generator": {
+   "image": "python:3.12-slim",
+   "command": [
+    "python",
+    "/lab/benign_noise.py",
+    "client",
+    "win-keepalive",
+    "198.51.100.162"
+   ],
+   "environment": {
+    "KEEPALIVE_SECONDS": "45",
+    "PAGE_REQUESTS": "71",
+    "POOL_CONNECTIONS": "6",
+    "SYN_RETRIES": "2",
+    "SYN_RETRY_SECONDS": "3"
+   },
+   "ipv4_address": "198.51.100.163"
+  },
+  "internet-1": {
+   "image": "python:3.12-slim",
+   "command": [
+    "python",
+    "/lab/benign_noise.py",
+    "internet",
+    "win-keepalive",
+    "198.51.100.162",
+    "internet-1"
+   ],
+   "environment": {
+    "SCAN_PORTS": "23,445,3389"
+   },
+   "ipv4_address": "198.51.100.177"
+  },
+  "internet-2": {
+   "image": "python:3.12-slim",
+   "command": [
+    "python",
+    "/lab/benign_noise.py",
+    "internet",
+    "win-keepalive",
+    "198.51.100.162",
+    "internet-2"
+   ],
+   "environment": {
+    "SCAN_PORTS": "23,445,3389"
+   },
+   "ipv4_address": "198.51.100.178"
+  },
+  "internet-3": {
+   "image": "python:3.12-slim",
+   "command": [
+    "python",
+    "/lab/benign_noise.py",
+    "internet",
+    "win-keepalive",
+    "198.51.100.162",
+    "internet-3"
+   ],
+   "environment": {
+    "SCAN_PORTS": "23,445,3389"
+   },
+   "ipv4_address": "198.51.100.179"
+  },
+  "responders": {
+   "image": "python:3.12-slim",
+   "command": [
+    "python",
+    "/lab/benign_noise.py",
+    "serve",
+    "198.51.100.162"
+   ],
+   "network_mode": "service:victim"
+  },
+  "victim": {
+   "image": "nginx:1.27-alpine",
+   "ipv4_address": "198.51.100.162"
+  }
+ },
+ "image_details": [
+  {
+   "id": "sha256:2dfcb122f1c2625aa3a64b01bd3031ffabf872b4a5340e3265ae114165bbb567",
+   "tags": [
+    "cyberlab/tools:local"
+   ],
+   "repo_digests": [
+    "cyberlab/tools@sha256:2dfcb122f1c2625aa3a64b01bd3031ffabf872b4a5340e3265ae114165bbb567"
+   ],
+   "platform": "linux/arm64",
+   "created": "2026-11-20T12:42:17.599977297Z"
+  },
+  {
+   "id": "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b",
+   "tags": [
+    "python:3.12-slim"
+   ],
+   "repo_digests": [
+    "python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+   ],
+   "platform": "linux/arm64/v8",
+   "created": "2026-11-05T08:09:10.899210333Z"
+  },
+  {
+   "id": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+   "tags": [
+    "nginx:1.27-alpine"
+   ],
+   "repo_digests": [
+    "nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+   ],
+   "platform": "linux/arm64/v8",
+   "created": "2025-04-16T14:50:31Z"
+  }
+ ],
+ "tools": {
+  "image": "cyberlab/tools:local",
+  "id": "sha256:2dfcb122f1c2625aa3a64b01bd3031ffabf872b4a5340e3265ae114165bbb567",
+  "versions": "TShark (Wireshark) 4.2.5 (Git commit 798e06a0f7be); tcpdump version 4.99.4; Python 3.12.13"
+ },
+ "host": {
+  "docker": "29.10.1",
+  "platform": "linux/aarch64"
+ }
+}
