@@ -207,11 +207,14 @@ Every document a mission produces explains with diagrams first. `mechanism.md` c
 | Shape | Traces | Default expectations |
 |---|---|---|
 | **Attack pair** (detection rule) | `attack.pcap`, `benign.pcap` from the same server | attack: the attack messages with a minimum count (and `window` above the rule's threshold), both endpoints; benign: the protocol present with both endpoints, the attack marker `max: 0`, and the rule's event under its threshold in the same `window` |
+| **Baseline then deviation** (learn-then-detect rule) | `attack.pcap` (or the deviation's name) and a benign twin from the same hosts | both: positive baseline evidence in the first T seconds; deviation: `max: 0` with `frame.time_relative < T` and `min` ≥ 1 with `frame.time_relative >= T`; benign twin: baseline present after T and deviation `max: 0` for the whole trace |
 | **Protocol capture** (parser/plugin) | `capture.pcap` | the protocol's payload frames under its parent, `endpoints: 2` (both directions), each message type the consumer named, `max_frames` 10000 |
 | **Variant set** (one attack, several encodings) | `attack.pcap` holding every variant, `benign.pcap` | one expectation per variant marker |
 | **Growing set** (a reused lab) | the traces above plus one per later request: `attack-<variant>.pcap`, `benign-<profile>.pcap`, `capture-<case>.pcap` | each new trace gets its own entry; existing entries stay as they are |
 
 A variant set fits one trace when the consumer wants all variants at once; split them into one trace per variant when the consumer tests them separately.
+
+For **baseline then deviation**, state the learning-window length T on each `Traces:` line and check that exact boundary in `expect.json` with `frame.time_relative`: positive baseline evidence before T, the deviation absent before T and present after it, and a benign twin whose baseline continues after T without the deviation. When the deviation is a rate, use the same `window` width on both sides of the pair so the rate comparison is meaningful.
 
 ## Examples
 
