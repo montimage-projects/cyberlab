@@ -1,6 +1,6 @@
 # summary: baseline-then-deviation ARP binding change: direct UDP is learned first, then a userspace Scapy relay starts; benign stays direct
 # Run: cyberlab run <lab> attack ; cyberlab run <lab> benign
-# Contract: no kernel ip_forward, sysctls or privileged mode; cap_add NET_RAW/NET_ADMIN is enough for the userspace relay.
+# Contract: no sysctls or privileged mode; cap_add NET_RAW/NET_ADMIN lets the userspace relay block kernel forwarding artifacts.
 name: cyberlab-arp-binding-baseline
 networks:
   lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge

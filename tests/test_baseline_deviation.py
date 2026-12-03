@@ -88,6 +88,14 @@ class ArpBindingExpectations(unittest.TestCase):
         self.assertEqual(spoof["max"], 0)
         self.assertEqual(relay["max"], 0)
 
+    def test_kernel_forwarding_is_blocked_and_checked(self):
+        script = read(ARP_LAB, "arp_mitm.py")
+        for token in ('"FORWARD", "-p", "udp", "-s", PEER_IP, "-d", VICTIM_IP', '"FORWARD", "-p", "udp", "-s", VICTIM_IP, "-d", PEER_IP', "relay_ip.chksum = None", "relay_ip[UDP].chksum = None"):
+            self.assertIn(token, script)
+        attack = self.expect["attack.pcap"]
+        kernel = next(row for row in attack if row["filter"].endswith("ip.ttl < 64"))
+        self.assertEqual(kernel["max"], 0)
+
 
 class MultiClientCompose(unittest.TestCase):
     def setUp(self):

@@ -28,6 +28,11 @@
         "claim": "after the learning window relayed peer-IP frames reach the victim from the attacker MAC"
       },
       {
+        "filter": "frame.time_relative >= 8 && ip.src == 192.0.2.20 && ip.dst == 192.0.2.10 && udp.dstport == 5000 && eth.src == 02:00:00:00:00:30 && ip.ttl < 64",
+        "max": 0,
+        "claim": "no relayed peer-IP frame is kernel-forwarded with a decremented TTL"
+      },
+      {
         "filter": "icmp.type == 5",
         "max": 0,
         "claim": "the kernel's ICMP redirect side effect is suppressed"
