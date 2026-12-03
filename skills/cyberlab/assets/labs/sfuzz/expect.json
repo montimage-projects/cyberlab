@@ -1,0 +1,105 @@
+{
+  "max_frames": 10000,
+  "traces": {
+    "attack-tcp.pcap": [
+      {
+        "filter": "tcp.dstport == 80 && tcp.len > 0",
+        "min": 4,
+        "claim": "SFuzz TCP mode sends repeated fuzz-bearing HTTP/CGI requests to the web-server stand-in on TCP/80"
+      },
+      {
+        "filter": "tcp.port == 80 && tcp.len > 0",
+        "min": 4,
+        "endpoints": 2,
+        "claim": "the victim answers the TCP fuzz connections"
+      },
+      {
+        "filter": "tcp.payload contains \"AREALLYBADSTRING\"",
+        "min": 1,
+        "claim": "the upstream-style literal marker reaches the victim"
+      },
+      {
+        "filter": "tcp.payload contains \"%n%n%n\"",
+        "min": 1,
+        "claim": "printf-format fuzz input reaches the victim"
+      },
+      {
+        "filter": "tcp.payload contains \"../../../../etc/passwd\"",
+        "min": 1,
+        "claim": "path-traversal fuzz input reaches the victim"
+      },
+      {
+        "filter": "udp.port == 51002",
+        "max": 0,
+        "claim": "the TCP mode does not use the UDP listener"
+      }
+    ],
+    "attack-udp.pcap": [
+      {
+        "filter": "udp.dstport == 51002",
+        "min": 3,
+        "claim": "SFuzz UDP mode sends three datagrams to the UDP listener on UDP/51002"
+      },
+      {
+        "filter": "udp.port == 51002",
+        "min": 3,
+        "endpoints": 2,
+        "claim": "the UDP listener answers the fuzzer"
+      },
+      {
+        "filter": "ip.flags.mf == 1",
+        "min": 6,
+        "claim": "first and intermediate IPv4 fragments carry the more-fragments flag"
+      },
+      {
+        "filter": "ip.frag_offset > 0",
+        "min": 6,
+        "claim": "the UDP mode produces at least six trailing IP fragments"
+      },
+      {
+        "filter": "ip.flags.mf == 1 || ip.frag_offset > 0",
+        "min": 9,
+        "claim": "the UDP mode's three 4000-byte datagrams produce at least nine IP fragments in total"
+      },
+      {
+        "filter": "tcp.port == 80",
+        "max": 0,
+        "claim": "the UDP mode does not use the web server"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "http.request && tcp.dstport == 80",
+        "min": 1,
+        "claim": "one ordinary HTTP request to the web-server stand-in"
+      },
+      {
+        "filter": "tcp.port == 80 && tcp.len > 0",
+        "min": 2,
+        "endpoints": 2,
+        "claim": "ordinary HTTP traffic in both directions"
+      },
+      {
+        "filter": "udp.dstport == 51002",
+        "min": 1,
+        "claim": "one ordinary small UDP probe to the listener"
+      },
+      {
+        "filter": "udp.port == 51002",
+        "min": 2,
+        "endpoints": 2,
+        "claim": "the UDP listener answers the ordinary probe"
+      },
+      {
+        "filter": "ip.flags.mf == 1 || ip.frag_offset > 0",
+        "max": 0,
+        "claim": "ordinary small datagrams are not fragmented"
+      },
+      {
+        "filter": "tcp.payload contains \"AREALLYBADSTRING\"",
+        "max": 0,
+        "claim": "no SFuzz literal marker appears in benign traffic"
+      }
+    ]
+  }
+}
