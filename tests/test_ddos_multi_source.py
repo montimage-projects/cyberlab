@@ -249,7 +249,7 @@ class ProvenanceTopology(unittest.TestCase):
                 "addresses": {"attacker-1": {"ipv4": "198.51.100.10"}, "victim": {"ipv4": VICTIM}}}
 
     def canned_syns(self):
-        return "\n".join("%.3f\t198.51.100.%d" % (j * 0.2, 10 + i)
+        return "\n".join("%.3f\t198.51.100.%d" % (j * 0.125, 10 + i)
                          for i in range(10) for j in range(K))
 
     def test_topology_block_records_sources_target_rate_and_measured_rate(self):
@@ -258,12 +258,12 @@ class ProvenanceTopology(unittest.TestCase):
         self.assertEqual(topo["source_count"], 10)
         self.assertEqual(len(topo["sources"]), 10)
         self.assertEqual(topo["victim"]["ipv4"], VICTIM)
-        self.assertEqual(topo["target_rate_cps"], "5")
+        self.assertEqual(topo["target_rate_cps"], "8")
         self.assertEqual(topo["jitter"], "0.3")
         self.assertIs(topo["shared_mac"], False)
         self.assertEqual(len(topo["measured_per_source"]), 10)
         self.assertEqual(topo["measured_per_source"]["198.51.100.10"]["syns"], K)
-        self.assertAlmostEqual(topo["measured_per_source"]["198.51.100.10"]["rate_cps"], 5.0, places=2)
+        self.assertAlmostEqual(topo["measured_per_source"]["198.51.100.10"]["rate_cps"], 8.0, places=2)
 
     def test_benign_trace_records_topology_but_no_measured_rate(self):
         with mock.patch.object(trace_doc, "run", return_value=(0, self.canned_syns(), "")):
