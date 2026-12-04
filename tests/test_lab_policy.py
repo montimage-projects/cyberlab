@@ -153,7 +153,8 @@ def check_live(cfg):
         json.dump(cfg, f)
     try:
         p = subprocess.run([sys.executable, SCRIPT, "--lab-dir", "/abs/lab", "--config", f.name,
-                            "--live-payload"], capture_output=True, text=True)
+                            "--tools-image", "cyberlab/tools:local", "--live-payload"],
+                           capture_output=True, text=True)
     finally:
         os.unlink(f.name)
     return p.returncode, p.stdout + p.stderr
@@ -228,11 +229,61 @@ class LivePayload(unittest.TestCase):
         self.assertLiveFail(live_lab(victim={**HARD, "image": "v", "cap_add": ["NET_RAW"]}),
                             "must not have")
 
+    def test_other_security_opts_are_rejected_under_live_payload(self):
+        """Only no-new-privileges is allowed: apparmor/systempaths/label/custom seccomp all fail."""
+        for opt in ("apparmor=unconfined", "apparmor:unconfined", "systempaths=unconfined",
+                    "label=disable", "label:type:spc_t", "seccomp=/abs/lab/profile.json"):
+            with self.subTest(opt=opt):
+                self.assertLiveFail(live_lab(victim={**HARD, "image": "v",
+                                                     "security_opt": ["no-new-privileges:true", opt]}),
+                                    "outside the live-payload allowlist", "is not allowed")
+
+    def test_service_sharing_a_namespace_is_not_exempt(self):
+        """Only the runner's capture sidecar is exempt: another network_mode service:<x> container
+        running the payload unhardened must fail."""
+        cfg = live_lab()
+        cfg["services"]["stager"] = {"image": "python:3.12-slim", "network_mode": "service:victim",
+                                     "command": ["python3", "/lab/payload/stager.py"]}
+        self.assertLiveFail(cfg, "live-payload stager", "is not read_only")
+
+    def test_capture_impostor_is_not_exempt(self):
+        """A service named capture that is not tcpdump in the tools image must carry the checklist."""
+        for override in ({"image": "python:3.12-slim"},
+                         {"command": ["python3", "/lab/payload/stager.py"]},
+                         {"volumes": [{"type": "bind", "source": "/abs/lab/payload", "target": "/p"}]}):
+            with self.subTest(override=override):
+                cfg = live_lab()
+                cfg["services"]["capture"].update(override)
+                self.assertLiveFail(cfg, "live-payload capture", "is not read_only")
+
     def test_hardening_keys_allowed_without_live_payload(self):
         """The hardening keys are allowed in the normal policy too (no --live-payload)."""
         rc, out = check(live_lab(capture=False))
         self.assertEqual(rc, 0, out)
         self.assertIn("RESULT PASS", out)
+
+
+class SecurityOpt(unittest.TestCase):
+    """security_opt is checked for every lab, not only under --live-payload (review R1)."""
+
+    def test_no_new_privileges_is_allowed(self):
+        cfg = copy.deepcopy(BASE)
+        cfg["services"]["victim"]["security_opt"] = ["no-new-privileges:true"]
+        rc, out = check(cfg)
+        self.assertEqual(rc, 0, out)
+
+    def test_weakening_opts_are_rejected_in_an_ordinary_lab(self):
+        for opt in ("seccomp=unconfined", "seccomp:unconfined", "apparmor=unconfined",
+                    "systempaths=unconfined", "label=disable", "label=type:spc_t",
+                    "seccomp=/abs/lab/profile.json", "apparmor=custom-profile",
+                    "no-new-privileges=false"):
+            with self.subTest(opt=opt):
+                cfg = copy.deepcopy(BASE)
+                cfg["services"]["victim"]["security_opt"] = [opt]
+                rc, out = check(cfg)
+                self.assertEqual(rc, 2, out)
+                self.assertIn("security_opt", out)
+                self.assertIn("is not allowed", out)
 
 
 if __name__ == "__main__":

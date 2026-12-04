@@ -65,13 +65,16 @@ and a per-run flag — and it runs the payload only behind a hardening checklist
 ### Isolation checklist (enforced by `cyberlab run … --live-payload`)
 
 The policy (`cyberlab check --live-payload`, run before start) requires, on every service that runs
-the payload (the capture sidecar, which only runs tcpdump in the tools image and shares a lab
-service's network namespace, is exempt):
+the payload (only the runner's capture sidecar — the service named `capture` that runs tcpdump in
+the tools image, shares a lab service's network namespace and mounts nothing — is exempt; any other
+`network_mode: service:<x>` container must comply):
 
 - `read_only: true` — no writes to the container filesystem; writable paths are `tmpfs` only;
 - `cap_drop: [ALL]` and **no** `cap_add` — no Linux capabilities, not even NET_RAW/NET_ADMIN;
 - `security_opt: ["no-new-privileges:true"]` — no setuid escalation;
 - the engine's default **seccomp** profile (never `seccomp=unconfined`) — the syscall filter stays on;
+  `no-new-privileges` is the only `security_opt` accepted (for every lab, live-payload or not): no
+  `apparmor`/`seccomp`/`label` profiles, no `*=unconfined`, no `label=disable`, no `systempaths`;
 - `pids_limit` — a fork bomb is bounded;
 - `mem_limit` and `cpus` — memory and CPU are bounded;
 
