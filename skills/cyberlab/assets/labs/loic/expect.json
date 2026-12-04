@@ -1,0 +1,99 @@
+{
+  "max_frames": 20000,
+  "traces": {
+    "tcp.pcap": [
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.2 && tcp.dstport==80",
+        "min": 100,
+        "claim": "a TCP connect flood of at least 100 connections to the victim on port 80"
+      },
+      {
+        "filter": "tcp.payload contains \"Low Orbit Ion Cannon\"",
+        "min": 100,
+        "claim": "each flood connection carries LOIC's signature message in its TCP payload (LOIC-distinct, not a generic flood)"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.2",
+        "distinct": "ip.src",
+        "max": 1,
+        "claim": "the flood comes from a single LOIC source"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source outside the lab /27 (isolated, no egress)"
+      }
+    ],
+    "udp.pcap": [
+      {
+        "filter": "udp.dstport==80 && ip.dst==198.51.100.2",
+        "min": 150,
+        "claim": "a UDP datagram flood of at least 150 datagrams to the victim on port 80"
+      },
+      {
+        "filter": "udp.payload contains \"Low Orbit Ion Cannon\"",
+        "min": 150,
+        "claim": "each datagram carries LOIC's signature message (LOIC-distinct, not a generic flood)"
+      },
+      {
+        "filter": "icmp.type==3",
+        "max": 0,
+        "claim": "the UDP sink absorbs the datagrams, so no ICMP port-unreachable is generated"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source outside the lab /27 (isolated, no egress)"
+      }
+    ],
+    "http.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.2",
+        "min": 100,
+        "claim": "an HTTP GET flood of at least 100 requests to the victim"
+      },
+      {
+        "filter": "http.request.uri contains \"Low_Orbit_Ion_Cannon\"",
+        "min": 100,
+        "claim": "each GET carries LOIC's signature token in the query string (LOIC-distinct)"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.2",
+        "min": 100,
+        "claim": "the victim nginx answers the flood with HTTP 200"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source outside the lab /27 (isolated, no egress)"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.2",
+        "min": 1,
+        "claim": "the benign client sends a few ordinary HTTP GETs"
+      },
+      {
+        "filter": "http.request.uri contains \"Low_Orbit_Ion_Cannon\"",
+        "max": 0,
+        "claim": "no LOIC signature token in benign traffic"
+      },
+      {
+        "filter": "tcp.payload contains \"Low Orbit Ion Cannon\"",
+        "max": 0,
+        "claim": "no LOIC signature message in benign traffic"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.2",
+        "max": 15,
+        "claim": "benign stays well below the flood connection count"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source outside the lab /27"
+      }
+    ]
+  }
+}
