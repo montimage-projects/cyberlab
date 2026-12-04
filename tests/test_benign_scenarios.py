@@ -27,7 +27,11 @@ HOME_NET = ipaddress.ip_network("198.51.100.160/28")
 INTERNET = ipaddress.ip_network("198.51.100.176/28")
 VICTIM, WORKSTATION = "198.51.100.162", "198.51.100.163"
 SOURCES = {"internet-1": "198.51.100.177", "internet-2": "198.51.100.178", "internet-3": "198.51.100.179"}
-MODES = ("win-keepalive", "tls-retry-reset", "browser-cdn-burst", "dns", "rdp", "smb", "internet-scan")
+MODES = ("win-keepalive", "tls-retry-reset", "browser-cdn-burst", "dns", "rdp", "smb", "internet-scan",
+         "tls-retry-reset-nat")
+HOME_LAN = ipaddress.ip_network("198.51.100.224/28")
+ROUTER_WAN, ROUTER_HOME = "198.51.100.180", "198.51.100.225"
+HOME = {"home-%d" % i: "198.51.100.%d" % (225 + i) for i in range(1, 6)}
 RUNNER_VARS = {"MODE", "PCAP", "CYBERLAB_TOOLS"}
 sys.path.insert(0, SCRIPTS)
 import trace_doc
@@ -84,7 +88,8 @@ def resolved_compose(mode):
                     "command": ["tcpdump", "-Z", "root", "-i", "eth0", "-B", "32768", "--immediate-mode", "-U",
                                 "-w", "/cap/%s.pcap" % mode, "tcp", "or", "udp", "port", "53", "or", "icmp"]},
         "generator": {"image": "python:3.12-slim", "networks": net(WORKSTATION), "cap_add": ["NET_RAW"],
-                      "depends_on": {"victim": started, "capture": healthy, "responders": healthy},
+                      "depends_on": {"victim": started, "capture": healthy, "responders": healthy,
+                                     "router": healthy},
                       "environment": ["%s=%s" % (k, defaults[k]) for k in
                                       ("KEEPALIVE_SECONDS", "POOL_CONNECTIONS", "PAGE_REQUESTS",
                                        "SYN_RETRIES", "SYN_RETRY_SECONDS")],
@@ -97,9 +102,27 @@ def resolved_compose(mode):
                             "environment": ["SCAN_PORTS=" + defaults["SCAN_PORTS"]],
                             "volumes": [bind("benign_noise.py", "/lab/benign_noise.py"), coord],
                             "command": ["python", "/lab/benign_noise.py", "internet", mode, VICTIM, source]}
+    services["router"] = {"build": {"context": os.path.join(LAB, "router-image"), "dockerfile": "Dockerfile"},
+                          "init": True, "cap_add": ["NET_ADMIN"],
+                          "networks": {"lab": {"ipv4_address": ROUTER_WAN}, "home": {"ipv4_address": ROUTER_HOME}},
+                          "environment": ["SERVER_ALIAS=" + ROUTER_HOME, "WAN_ADDR=" + ROUTER_WAN,
+                                          "VICTIM=" + VICTIM, "SERVER_PORT=443"],
+                          "volumes": [bind("router.sh", "/lab/router.sh")],
+                          "command": ["sh", "/lab/router.sh"],
+                          "healthcheck": {"test": ["CMD", "test", "-f", "/tmp/nat-ready"], "interval": "1s",
+                                          "retries": 30}}
+    for device, ip in HOME.items():
+        services[device] = {"image": "python:3.12-slim", "networks": {"home": {"ipv4_address": ip}},
+                            "depends_on": {"router": healthy, "capture": healthy, "responders": healthy},
+                            "environment": ["%s=%s" % (k, defaults[k]) for k in
+                                            ("POOL_CONNECTIONS", "SYN_RETRIES", "SYN_RETRY_SECONDS")],
+                            "volumes": [bind("benign_noise.py", "/lab/benign_noise.py"), coord],
+                            "command": ["python", "/lab/benign_noise.py", "home", mode, ROUTER_HOME, device]}
+    internal = lambda subnet: {"driver": "bridge", "internal": True, "driver_opts": {INHIBIT: "true"},
+                               "ipam": {"config": [{"subnet": subnet}]}}
     return {"name": name,
-            "networks": {"lab": {"name": name + "_lab", "driver": "bridge", "internal": True,
-                                 "driver_opts": {INHIBIT: "true"}, "ipam": {"config": [{"subnet": SUBNET}]}}},
+            "networks": {"lab": dict(internal(SUBNET), name=name + "_lab"),
+                         "home": dict(internal(str(HOME_LAN)), name=name + "_home")},
             "volumes": {"coord": {"name": name + "_coord"}},
             "services": services}
 
@@ -159,6 +182,46 @@ class Topology(unittest.TestCase):
             self.assertIn("ipv4_address: " + ip, compose)
             self.assertIn(ipaddress.ip_address(ip), INTERNET)
         self.assertEqual(tuple(SOURCES), noise.INTERNET_SOURCES)
+
+    def test_home_devices_sit_behind_the_router_on_their_own_lan(self):
+        compose = read("docker-compose.yml")
+        self.assertIn("subnet: %s" % HOME_LAN, compose)
+        self.assertIn(ipaddress.ip_address(ROUTER_WAN), INTERNET)
+        self.assertIn(ipaddress.ip_address(ROUTER_HOME), HOME_LAN)
+        for device, ip in HOME.items():
+            self.assertIn("  %s:" % device, compose.splitlines())
+            self.assertIn("home: { ipv4_address: %s }" % ip, compose)
+            self.assertIn(ipaddress.ip_address(ip), HOME_LAN)
+            self.assertIn("home ${MODE:-win-keepalive} %s %s" % (ROUTER_HOME, device), compose)
+        self.assertEqual(tuple(HOME), noise.HOME_DEVICES)
+        self.assertEqual(compose.count("cap_add: [NET_ADMIN]"), 1)   # the router only
+
+    def test_router_installs_dnat_and_masquerade_only(self):
+        env = dict(os.environ, SERVER_ALIAS=ROUTER_HOME, WAN_ADDR=ROUTER_WAN, VICTIM=VICTIM, SERVER_PORT="443")
+        p = subprocess.run(["sh", os.path.join(LAB, "router.sh"), "--dry-run"], env=env,
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.splitlines(), [
+            "iptables -t nat -A PREROUTING -i <home-if> -d %s -p tcp --dport 443 -j DNAT --to-destination %s:443"
+            % (ROUTER_HOME, VICTIM),
+            "iptables -t nat -A POSTROUTING -o <wan-if> -j MASQUERADE"])
+
+    def test_router_fails_closed_on_a_bad_value(self):
+        base = dict(os.environ, SERVER_ALIAS=ROUTER_HOME, WAN_ADDR=ROUTER_WAN, VICTIM=VICTIM, SERVER_PORT="443")
+        for key, value in (("VICTIM", ""), ("WAN_ADDR", "198.51.100"), ("SERVER_PORT", "70000"),
+                           ("SERVER_ALIAS", "a.b.c.d")):
+            with self.subTest(key=key, value=value):
+                p = subprocess.run(["sh", os.path.join(LAB, "router.sh"), "--dry-run"],
+                                   env=dict(base, **{key: value}), capture_output=True, text=True)
+                self.assertEqual(p.returncode, 2)
+                self.assertEqual(p.stdout, "")
+        with tempfile.NamedTemporaryFile("w", suffix=".fwd") as fwd:
+            fwd.write("0\n")
+            fwd.flush()
+            p = subprocess.run(["sh", os.path.join(LAB, "router.sh")], env=dict(base, IP_FORWARD_FILE=fwd.name),
+                               capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("ip_forward", p.stderr)
 
     def test_every_trace_has_the_subnet_guard(self):
         for trace in expectations():
@@ -273,6 +336,19 @@ class KnobCoupling(unittest.TestCase):
         self.assertEqual((per["min"], per["max"]), (self.ports, self.ports))
         self.assertEqual(find("internet-scan.pcap", scan, distinct="ip.src")["min"], len(SOURCES))
         self.assertEqual(find("internet-scan.pcap", scan, distinct="tcp.dstport")["min"], self.ports)
+
+    def test_nat_counts_follow_devices_pool_and_retries(self):
+        devices, trace = len(HOME), "tls-retry-reset-nat.pcap"
+        total = devices * self.pool * self.attempts
+        syn = "ip.src==%s && tcp.dstport==443" % ROUTER_WAN
+        self.assertEqual(find(trace, syn, per=None, distinct=None)["min"], total)
+        per = find(trace, syn, per="tcp.srcport")
+        self.assertEqual((per["min"], per["max"]), (self.attempts, self.attempts))
+        self.assertEqual(find(trace, syn, distinct="tcp.srcport")["min"], devices * self.pool)
+        self.assertEqual(find(trace, "tcp.dstport==443", distinct="ip.src")["max"], 1)
+        rst = "tcp.seq_raw==0"
+        self.assertEqual(find(trace, rst, window=None)["min"], total)
+        self.assertEqual(find(trace, rst, window=1)["min"], devices * self.pool)
 
     def test_dns_counts_follow_the_name_list(self):
         names = len(noise.DNS_NAMES)
@@ -429,6 +505,59 @@ class Coordination(unittest.TestCase):
             open(os.path.join(coord, "internet-3.fail"), "w").close()
             self.assertEqual(noise.coordinate("internet-scan"), 1)
 
+    def test_home_device_idles_in_other_modes_and_signals_done(self):
+        with tempfile.TemporaryDirectory() as coord, mock.patch.object(noise, "COORD_DIR", coord), \
+                mock.patch.object(noise, "tls_retry_reset") as retry:
+            for mode in MODES:
+                if mode not in noise.HOME_MODES:
+                    self.assertEqual(noise.run_home(mode, ROUTER_HOME, "home-4"), 0)
+            retry.assert_not_called()
+            self.assertTrue(os.path.exists(os.path.join(coord, "home-4.done")))
+            self.assertFalse(os.path.exists(os.path.join(coord, "home-4.fail")))
+
+    def test_home_device_waits_for_the_shared_start_then_retries(self):
+        with tempfile.TemporaryDirectory() as coord, mock.patch.object(noise, "COORD_DIR", coord), \
+                mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(noise.time, "sleep") as sleep, \
+                mock.patch.object(noise.time, "time", return_value=1000.0), \
+                mock.patch.object(noise, "tls_retry_reset") as retry:
+            with open(os.path.join(coord, noise.START_FILE), "w") as fh:
+                fh.write("1002.5\n")
+            self.assertEqual(noise.run_home("tls-retry-reset-nat", ROUTER_HOME, "home-2"), 0)
+            sleep.assert_called_once_with(2.5)
+            retry.assert_called_once_with(ROUTER_HOME, noise.client_knobs(), label="home-2")
+            self.assertTrue(os.path.exists(os.path.join(coord, "home-2.done")))
+
+    def test_home_failure_writes_fail_and_done(self):
+        with tempfile.TemporaryDirectory() as coord, mock.patch.object(noise, "COORD_DIR", coord), \
+                mock.patch.object(noise.time, "sleep"), mock.patch("sys.stderr"), \
+                mock.patch.object(noise, "wait_for_start", return_value=0.0), \
+                mock.patch.object(noise, "tls_retry_reset", side_effect=RuntimeError("port 443 accepted")):
+            self.assertEqual(noise.run_home("tls-retry-reset-nat", ROUTER_HOME, "home-5"), 1)
+            self.assertTrue(os.path.exists(os.path.join(coord, "home-5.done")))
+            self.assertTrue(os.path.exists(os.path.join(coord, "home-5.fail")))
+
+    def test_missing_start_instant_times_out(self):
+        with tempfile.TemporaryDirectory() as coord, mock.patch.object(noise, "COORD_DIR", coord), \
+                mock.patch.object(noise.time, "sleep"), mock.patch.object(noise.time, "time", side_effect=[0.0, 61.0]):
+            with self.assertRaises(RuntimeError):
+                noise.wait_for_start()
+
+    def test_generator_publishes_one_start_and_waits_for_every_home_device(self):
+        with tempfile.TemporaryDirectory() as coord, mock.patch.object(noise, "COORD_DIR", coord), \
+                mock.patch.object(noise.time, "sleep"), mock.patch("sys.stdout"):
+            for device in HOME:
+                open(os.path.join(coord, device + ".done"), "w").close()
+            self.assertEqual(noise.run_client("tls-retry-reset-nat", VICTIM), 0)
+            start = noise.wait_for_start()
+            self.assertFalse(os.path.exists(os.path.join(coord, noise.START_FILE + ".tmp")))
+        self.assertGreater(start, 0)
+
+    def test_generator_fails_on_a_home_failure_marker(self):
+        with tempfile.TemporaryDirectory() as coord, mock.patch.object(noise, "COORD_DIR", coord), \
+                mock.patch.object(noise.time, "sleep"), mock.patch("sys.stderr"), mock.patch("sys.stdout"):
+            open(os.path.join(coord, "home-3.fail"), "w").close()
+            self.assertEqual(noise.run_client("tls-retry-reset-nat", VICTIM), 1)
+
     def test_generator_times_out_on_a_missing_source(self):
         with tempfile.TemporaryDirectory() as coord, mock.patch.object(noise, "COORD_DIR", coord), \
                 mock.patch.object(noise.time, "sleep"), mock.patch("sys.stderr"), \
@@ -446,7 +575,8 @@ class MechanismAndMission(unittest.TestCase):
                 self.assertIn("- Traces: %s — benign:" % trace, mission)
                 roles = mech["roles"].get(trace, [])
                 clients = [t for r, t in roles if r == "Client"]
-                expected = list(SOURCES) if mode in noise.INTERNET_MODES else ["generator"]
+                expected = (list(SOURCES) if mode in noise.INTERNET_MODES
+                            else [ROUTER_WAN] if mode in noise.HOME_MODES else ["generator"])
                 self.assertEqual(clients, expected)
                 self.assertIn(("Server", "victim"), roles)
 
@@ -472,9 +602,28 @@ class MechanismAndMission(unittest.TestCase):
         for mode in MODES:
             self.assertIn(mode, rows)
         self.assertIn("1091053", rows["win-keepalive"])
-        for mode in ("tls-retry-reset", "internet-scan"):
+        for mode in ("tls-retry-reset", "internet-scan", "tls-retry-reset-nat"):
             self.assertIn("1091001", rows[mode])
             self.assertIn("1092002", rows[mode])
+
+    def test_second_pass_variant_is_disclosed_and_cited(self):
+        mech = read("mechanism.md")
+        section = mech.split("## Second-pass variant (designed after the first replay)\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("after the first post-hoc replay", section)
+        self.assertIn("no knob was raised", section)
+        self.assertIn("**Prediction, written before the capture.**", section)
+        self.assertIn("**No internet-scan variant (AC2 of #61).**", section)
+        table = re.findall(r"(?m)^\| ([a-z][^|]+?) \| ([^|]+?) \| (.+) \|$", section)
+        params = {name: source for name, _value, source in table}
+        for name in ("devices behind one NAT address", "what each device does", "address sharing", "start times"):
+            self.assertIn(name, params)
+        for name in ("devices behind one NAT address", "address sharing"):
+            self.assertRegex(params[name], r"\]\(https://[^)]+\)")
+        self.assertIn("not a measured value", params["start times"])
+        for source in params.values():
+            self.assertNotRegex(source, r"US26|CIC-IDS|attack-us26|fp/README")
+        self.assertIn("5 home devices", read("mission.md"))
+        self.assertEqual(len(noise.HOME_DEVICES), 5)
 
 
 class SkillContract(unittest.TestCase):
@@ -504,7 +653,7 @@ class SkillContract(unittest.TestCase):
     def test_lab_authoring_lists_the_template_and_how_to_attach(self):
         doc = read("references/lab-authoring.md", SKILL)
         self.assertRegex(doc, r"(?m)^\| `benign-noise` \| win-keepalive, tls-retry-reset, browser-cdn-burst, "
-                              r"dns, rdp, smb, internet-scan \|")
+                              r"dns, rdp, smb, internet-scan, tls-retry-reset-nat \|")
         self.assertIn("## Attaching benign scenarios", doc)
         self.assertIn("198.51.100.160/28", doc)
 

@@ -299,6 +299,58 @@
         "max": 0,
         "claim": "no source address outside the lab /27 appears (isolated network)"
       }
+    ],
+    "tls-retry-reset-nat.pcap": [
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.180 && tcp.dstport==443",
+        "min": 90,
+        "claim": "5 home devices behind the NAT, each POOL_CONNECTIONS=6 HTTPS connection attempts sending the SYN 1+SYN_RETRIES=3 times, all from the router's one address"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.180 && tcp.dstport==443",
+        "per": "tcp.srcport",
+        "min": 3,
+        "max": 3,
+        "claim": "each device retries the SYN from the same local port after each RST/ACK (KB 175523), and the router keeps one translated port per attempt"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.180 && tcp.dstport==443",
+        "distinct": "tcp.srcport",
+        "min": 30,
+        "claim": "30 parallel connection attempts: 6 pooled sockets on each of the 5 devices"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && tcp.dstport==443",
+        "distinct": "ip.src",
+        "max": 1,
+        "claim": "every attempt reaches the victim from one address: the router's MASQUERADE hides the 5 devices"
+      },
+      {
+        "filter": "tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==443 && ip.dst==198.51.100.180",
+        "min": 90,
+        "claim": "RFC 9293 3.10.7.1: the closed port answers every SYN with RST/ACK, SEQ=0, all to the router's address"
+      },
+      {
+        "filter": "tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==443 && ip.dst==198.51.100.180",
+        "window": 1,
+        "min": 30,
+        "claim": "the 5 devices start together (the aligned case): their 30 first SYNs are refused within 1 s"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==1 && tcp.srcport==443",
+        "max": 0,
+        "claim": "port 443 stays closed: no handshake completes"
+      },
+      {
+        "filter": "ip.src==198.51.100.163",
+        "max": 0,
+        "claim": "the generator only coordinates and sends nothing"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network; the home LAN 198.51.100.224/28 stays behind the NAT)"
+      }
     ]
   }
 }

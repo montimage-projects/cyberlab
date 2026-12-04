@@ -8,9 +8,13 @@ Usage:
                                                       sends the client scenarios and, in the internet
                                                       modes, waits for every internet source
   benign_noise.py internet <mode> <victim> <name>     an internet source (internet-1 .. internet-3)
+  benign_noise.py home <mode> <server> <name>         a device behind the home NAT router (home-1 .. home-5);
+                                                      <server> is the router's inside address that it
+                                                      DNATs to the victim
 
 Modes: win-keepalive, tls-retry-reset, browser-cdn-burst, dns (client scenarios);
-       rdp, smb, internet-scan (internet scenarios).
+       rdp, smb, internet-scan (internet scenarios); tls-retry-reset-nat (home scenario, designed
+       after the first post-hoc replay of the #91 rules: mechanism.md, *Second-pass variant*).
 Every default is cited in mechanism.md (knob table); a knob that is set but unusable fails the run.
 """
 import os
@@ -23,10 +27,18 @@ import time
 
 CLIENT_MODES = ("win-keepalive", "tls-retry-reset", "browser-cdn-burst", "dns")
 INTERNET_MODES = ("rdp", "smb", "internet-scan")
-MODES = CLIENT_MODES + INTERNET_MODES
+HOME_MODES = ("tls-retry-reset-nat",)
+MODES = CLIENT_MODES + INTERNET_MODES + HOME_MODES
 INTERNET_SOURCES = ("internet-1", "internet-2", "internet-3")
+# Five devices behind one home NAT router: the median number of devices on a home 2.4 GHz network
+# (Grover et al., IMC 2013; mechanism.md, *Second-pass variant*). Each one is a pinned service.
+HOME_DEVICES = ("home-1", "home-2", "home-3", "home-4", "home-5")
 COORD_DIR = "/coord"
 STARTUP_SECONDS = 2.0
+# tls-retry-reset-nat: the generator publishes one start instant; every home device begins its
+# retries at that instant (the aligned case, the most favourable one for a per-destination count).
+START_FILE = "start-at"
+START_LEAD_SECONDS = 2.0
 # The official nginx:1.27-alpine image sets keepalive_timeout 65 in /etc/nginx/nginx.conf: an idle
 # keep-alive connection is closed after 65 s, so a probe must leave before that.
 NGINX_KEEPALIVE_TIMEOUT = 65
@@ -35,7 +47,7 @@ DNS_NAMES = ("www.example.invalid", "cdn.example.invalid", "fonts.example.invali
 DNS_TTL = 300
 RDP_COOKIE_USER = "Administrator"
 USAGE = ("usage: benign_noise.py serve <answer-ipv4> | client <mode> <victim> | "
-         "internet <mode> <victim> <name>   modes: " + "|".join(MODES))
+         "internet <mode> <victim> <name> | home <mode> <server> <name>   modes: " + "|".join(MODES))
 
 
 class KnobError(ValueError):
@@ -273,7 +285,7 @@ def refused_with_retries(victim, port, attempts, gap):
     return refused
 
 
-def tls_retry_reset(victim, knobs):
+def tls_retry_reset(victim, knobs, label="generator"):
     attempts, pool = 1 + knobs["syn_retries"], knobs["pool"]
     results, errors = [], []
 
@@ -290,7 +302,7 @@ def tls_retry_reset(victim, knobs):
         t.join()
     if errors:
         raise RuntimeError(f"HTTPS retry failed: {errors[0]}")
-    print(f"generator: {pool} HTTPS connection(s) x {attempts} SYN(s): {sum(results)} RST/ACK refusal(s)", flush=True)
+    print(f"{label}: {pool} HTTPS connection(s) x {attempts} SYN(s): {sum(results)} RST/ACK refusal(s)", flush=True)
 
 
 def browser_cdn_burst(victim, knobs):
@@ -470,16 +482,60 @@ def run_internet(mode, victim, name):
         open(done, "w").close()
 
 
-def coordinate(mode):
+def wait_for_start(deadline_seconds=60):
+    """The start instant the generator published in COORD_DIR/START_FILE (epoch seconds)."""
+    path = os.path.join(COORD_DIR, START_FILE)
+    deadline = time.time() + deadline_seconds
+    while True:
+        try:
+            with open(path) as fh:
+                return float(fh.read().strip())
+        except (FileNotFoundError, ValueError):
+            pass   # not written yet, or caught mid-write
+        if time.time() >= deadline:
+            raise RuntimeError(f"no start instant in {path} after {deadline_seconds} s")
+        time.sleep(0.05)
+
+
+def publish_start(lead=START_LEAD_SECONDS):
+    """Write the shared start instant atomically (rename) and return it."""
+    start = time.time() + lead
+    tmp = os.path.join(COORD_DIR, START_FILE + ".tmp")
+    with open(tmp, "w") as fh:
+        fh.write(f"{start:.6f}\n")
+    os.replace(tmp, os.path.join(COORD_DIR, START_FILE))
+    return start
+
+
+def run_home(mode, server, name):
+    """A device behind the home NAT router. In tls-retry-reset-nat it behaves as the tls-retry-reset
+    workstation (same cited knobs) from the shared start instant; in every other mode it sends nothing."""
+    done = os.path.join(COORD_DIR, name + ".done")
+    try:
+        if mode in HOME_MODES:
+            knobs = client_knobs()
+            start = wait_for_start()
+            time.sleep(max(0.0, start - time.time()))
+            tls_retry_reset(server, knobs, label=name)
+        return 0
+    except Exception as exc:   # any failure must reach the gating generator, not just this log
+        print(f"{name}: FAILED: {exc}", file=sys.stderr, flush=True)
+        open(os.path.join(COORD_DIR, name + ".fail"), "w").close()
+        return 1
+    finally:
+        open(done, "w").close()
+
+
+def coordinate(mode, sources=INTERNET_SOURCES, kind="internet source"):
     deadline = time.time() + 120
     while True:
-        failed = [n for n in INTERNET_SOURCES if os.path.exists(os.path.join(COORD_DIR, n + ".fail"))]
+        failed = [n for n in sources if os.path.exists(os.path.join(COORD_DIR, n + ".fail"))]
         if failed:
-            print(f"generator: internet source(s) failed: {', '.join(failed)}", file=sys.stderr, flush=True)
+            print(f"generator: {kind}(s) failed: {', '.join(failed)}", file=sys.stderr, flush=True)
             return 1
-        missing = [n for n in INTERNET_SOURCES if not os.path.exists(os.path.join(COORD_DIR, n + ".done"))]
+        missing = [n for n in sources if not os.path.exists(os.path.join(COORD_DIR, n + ".done"))]
         if not missing:
-            print(f"generator: all internet sources finished ({mode}); the generator sent nothing", flush=True)
+            print(f"generator: all {kind}s finished ({mode}); the generator sent nothing", flush=True)
             return 0
         if time.time() >= deadline:
             print(f"generator: timed out waiting for {', '.join(missing)}", file=sys.stderr, flush=True)
@@ -500,6 +556,14 @@ def run_client(mode, victim):
     time.sleep(STARTUP_SECONDS)
     if mode in INTERNET_MODES:
         return coordinate(mode)
+    if mode in HOME_MODES:
+        try:
+            start = publish_start()
+        except OSError as exc:
+            print(f"generator: FAILED: cannot publish the start instant: {exc}", file=sys.stderr, flush=True)
+            return 1
+        print(f"generator: home devices start at {start:.3f}", flush=True)
+        return coordinate(mode, HOME_DEVICES, "home device")
     try:
         CLIENT_SCENARIOS[mode](victim, knobs)
     except Exception as exc:   # the run gates on this exit code
@@ -622,6 +686,8 @@ def main(argv):
         return run_client(argv[1], argv[2])
     if len(argv) == 4 and argv[0] == "internet" and argv[1] in MODES and argv[3] in INTERNET_SOURCES:
         return run_internet(argv[1], argv[2], argv[3])
+    if len(argv) == 4 and argv[0] == "home" and argv[1] in MODES and argv[3] in HOME_DEVICES:
+        return run_home(argv[1], argv[2], argv[3])
     print(USAGE, file=sys.stderr)
     return 2
 
