@@ -1,0 +1,3 @@
+engine	trace	gid:sid	alerts
+snort	tls-retry-reset-nat	-	0
+suricata	tls-retry-reset-nat	1:1092002	50

@@ -1,10 +1,10 @@
 # POST-HOC re-test — not used to set any parameter
 
-The rules of montimage-projects/security-rule-generator#91 replayed over the seven traces of the cyberlab `benign-noise` template (#53), to check AC3 of #53: does each scenario reproduce the false-positive pattern #91 described?
+The rules of montimage-projects/security-rule-generator#91 replayed over the seven traces of the cyberlab `benign-noise` template (#53), to check AC3 of #53: does each scenario reproduce the false-positive pattern #91 described? A [second post-hoc pass](#second-post-hoc-pass--a-variant-designed-after-the-first-replay) (#61) replays one more trace, `tls-retry-reset-nat`, a variant designed after this first replay.
 
-This is a post-hoc check. It ran after the traces were captured (traces 14:09–14:12 UTC, replay 14:17–14:20 UTC on 2026-12-03). No template knob, script, expectation or rule was changed after seeing these results, and none will be changed because of them: the knob defaults stay the cited OS, browser and protocol values in `skills/cyberlab/assets/labs/benign-noise/mechanism.md`. No US26 or CIC-IDS2018 capture was read or replayed here.
+This is a post-hoc check. It ran after the traces were captured (traces 14:09–14:12 UTC, replay 14:17–14:20 UTC on 2026-12-03). No first-pass knob default, scenario, expectation or rule was changed after seeing these results, and none will be changed because of them: the knob defaults stay the cited OS, browser and protocol values in `skills/cyberlab/assets/labs/benign-noise/mechanism.md`. The one later addition is the second pass's new mode, disclosed below as designed after this replay. No US26 or CIC-IDS2018 capture was read or replayed here.
 
-## Result
+## Result (first pass, 2026-12-03)
 
 Only the rules in #91's `evidence/replay/` were replayed (Snort 3 and Suricata 7, as #91 ran them). ET Open is outside AC3 and was not replayed, so the ET SIDs that #91 saw on RDP and SMB (2001330, 2012709, 2102465, 2102466) are not measured. The counts come from `results.tsv`, the output of `run.sh`.
 
@@ -29,9 +29,27 @@ Every mapped (scenario, SID) pair from mechanism.md's *Patterns from #91* table 
 - **internet-scan does not reproduce 1091001 or 1092002.** Its 3 resets (from closed port 23) go to 3 different scanners, so each destination, which both rules track, sees 1.
 - **rdp and smb:** #91's own rules have no rule for these patterns; the noise #91 reports there came from ET Open, which is outside this check.
 
+## Second post-hoc pass — a variant designed after the first replay
+
+**Post-hoc, like the first pass, and designed after it.** After the first replay above, issue #61 asked for variants that model separately documented sources, without raising any knob. `tls-retry-reset-nat` was designed on 2026-12-04 with the first-pass results in view: five tls-retry-reset workstations behind one home NAT router, starting at one instant. Its parameters, their sources and a prediction were committed (cyberlab commit `48be45e`) before the trace was captured (08:03:48 UTC) and replayed (08:04:45–08:04:51 UTC); nothing in the variant changed after the replay. The trace's line was missing from `SHA256SUMS` during that replay, so `run.sh` did not check its hash; after adding it, the replay was run once more (08:06:39–08:06:43 UTC) with every hash checked, and `results-pass2.tsv` came out byte-identical. The parameters and their sources are in `mechanism.md`, *Second-pass variant (designed after the first replay)*: 5 devices (the median home 2.4 GHz network, Grover et al., IMC 2013), the unchanged tls-retry-reset knobs per device, one shared address (RFC 3022 NAPT), and aligned starts, which are not a measured value but the alignment most favourable to a per-destination count. No first-pass trace was re-captured or replayed again; their rows above stand.
+
+No internet-scan variant was built: with the cited scanner rates (masscan's default 100 packets/s, ZMap at gigabit line speed, 1.4 M packets/s), an internet-wide scan puts about 0.000001 and 0.016 probes on the lab's /28 in 3 s, far from the 21 or 31 resets per destination the rules need (`mechanism.md`, *No internet-scan variant*).
+
+| Scenario | Engine | SID | Alerts | Verdict |
+|---|---|---|---:|---|
+| tls-retry-reset-nat | Snort 3.7.3.0 | 1091001 | 0 | not reproduced |
+| tls-retry-reset-nat | Suricata 7.0.17 | 1092002 | 50 | reproduced |
+
+The counts come from `results-pass2.tsv`, the output of `TRACES=tls-retry-reset-nat run.sh`; no other #91 SID fired on this trace.
+
+- **The wire pattern.** 90 RST/ACK with sequence number 0 from the closed :443 to one address, the router's 198.51.100.180, in three bursts of 30: t = 0.000–0.145 s, 3.001–3.149 s and 6.001–6.149 s.
+- **Suricata 1092002 fires: 50 alerts, as predicted.** `track by_dst, count 20, seconds 5`: the first burst crosses 20 (10 alerts), the second falls in the same 5 s window (30), and the third opens a new window and crosses 20 again (10).
+- **Snort 1091001 stays silent (not predicted either way).** `track by_dst, count 30, seconds 3`: each burst holds exactly 30 resets, and the next burst starts 3.001 s after the first reset, outside the 3 s window, so no window reaches 31.
+- **What this shows.** Benign retries from five devices that share one address can trip Suricata 1092002 when their retries coincide. Snort 1091001 stays silent even then. The trace is an upper bound: it does not measure how often real devices' retries line up, and with spread starts every window count can only drop.
+
 ## Traces and provenance
 
-The traces are committed in `traces/` (about 60 KB in total) with the runner's `verify.json` (every expectation passed) and one `<trace>.provenance.json` each.
+The traces are committed in `traces/` (about 75 KB in total) with the runner's `verify.json` for the first pass and `verify-pass2.json` for the second (every expectation passed) and one `<trace>.provenance.json` each.
 
 | Trace | sha256 |
 |---|---|
@@ -41,9 +59,11 @@ The traces are committed in `traces/` (about 60 KB in total) with the runner's `
 | `rdp.pcap` | `eaf83a699c2ea48d9453ffd154e6ecf094fa5e19dca9d8d42cc6eca8c0af625a` |
 | `smb.pcap` | `6435d23028783b925ef2635605a8a678314840e5db9466ec1407f695ce1ad739` |
 | `tls-retry-reset.pcap` | `fd9cc2760df04ef4bae395c70c0ee2a4f2a2b34f38b2f8f858fee28981ee44ae` |
+| `tls-retry-reset-nat.pcap` | `2a446b1487c7e051404838179cff867cabc4c35f4d940f05fd98a7ca0d135c90` |
 | `win-keepalive.pcap` | `5ed7d5fdd45b585fc42110588f7ae0f48129411f3aa76fe28fb21ae93d143059` |
 
 - Produced by `cyberlab run` (cyberlab 1.6.0) from the `benign-noise` template at cyberlab commit `af5475830a1e14d1dbe074f7cf9e1aae20cf0522`; no input of the traces has changed since (`benign_noise.py`, `docker-compose.yml`, `nginx.conf`, `expect.json`); the only later template edit is the sentence in `mechanism.md` that points to this report. The provenance input hashes of `benign_noise.py` and `nginx.conf` equal the template files. `docker-compose.yml` differs only in the compose project `name:` line, which `cyberlab new` sets to `cyberlab-<lab>` (here `cyberlab-benign-noise-lab`), so its recorded hash differs.
+- `tls-retry-reset-nat.pcap` (second pass) was produced by `cyberlab run` (cyberlab 1.6.0) from the template at cyberlab commit `48be45e`; its provenance records the inputs `benign_noise.py`, `docker-compose.yml`, `nginx.conf`, `router.sh` and `router-image/Dockerfile`.
 - Knob values in the provenance files are the template defaults: `KEEPALIVE_SECONDS=45`, `POOL_CONNECTIONS=6`, `PAGE_REQUESTS=71`, `SYN_RETRIES=2`, `SYN_RETRY_SECONDS=3`, `SCAN_PORTS=23,445,3389`.
 - Regenerate: `cyberlab new <dir> --from benign-noise`, then `cyberlab run <dir> <mode>` for each mode (`skills/cyberlab/references/lab-authoring.md`, *Attaching benign scenarios*). New captures have new sequence numbers and timestamps, so their sha256 differ.
 
@@ -56,7 +76,7 @@ Same recipe as #91 (`examples/2026-12-02-attack-us26/evidence/scripts/run_one.sh
 | Snort 3.7.3.0 | `snort-rule-generator/snort:3.7.3.0` (id `60b994ef5bf0`, linux/arm64) | `skills/snort-rule-generator/scripts/snort.sh` builds it from `skills/snort-rule-generator/assets/snort.Dockerfile` (alpine:3.22 by digest, snort 3.7.3.0-r0, daq 3.0.19-r0); the image label holds that Dockerfile's sha256 `2889bb28e5c5ee791536d5c285cd3e6335f6163e64f4d317396bd2cad28f2add`. Stock `snort.lua` (`HOME_NET = 'any'`, stock `HTTP_PORTS`, which includes 80). |
 | Suricata 7.0.17 | `jasonish/suricata:7.0.17@sha256:6f915ca62512c9859e888648765515b73b209dfa8a03a65edf1607f17e11fa51` (linux/arm64) | Pulled by digest by `skills/suricata-rule-generator/scripts/suricata.sh`; `HOME_NET=any EXTERNAL_NET=any`, `packet-alert-max=64`. |
 
-Rules, read-only, from security-rule-generator commit `f5d3212` (PR #104), `examples/2026-12-02-attack-us26/evidence/replay/`:
+Rules, read-only, from security-rule-generator commit `f5d3212` (PR #104), `examples/2026-12-02-attack-us26/evidence/replay/`. The second pass ran from a checkout at `3d87ff9`; `git diff f5d3212 3d87ff9` is empty for the rule files, the wrapper scripts and the Snort Dockerfile, and the rule hashes and engine image ids below are the ones both passes printed:
 
 | File | Rules | sha256 |
 |---|---:|---|
@@ -79,5 +99,7 @@ The wrapper scripts, the Snort Dockerfile and these rule files are identical bet
 examples/2026-12-03-benign-noise-posthoc/run.sh <security-rule-generator checkout at f5d3212 or later> /tmp/posthoc-out \
   > examples/2026-12-03-benign-noise-posthoc/results.tsv
 ```
+
+The second pass: `TRACES=tls-retry-reset-nat examples/2026-12-03-benign-noise-posthoc/run.sh <checkout> /tmp/posthoc2-out > examples/2026-12-03-benign-noise-posthoc/results-pass2.tsv`.
 
 `run.sh` checks the trace hashes, prints the rule hashes and engine versions on stderr, replays both rule files over each trace (`snort.sh replay`, `suricata.sh replay`) and writes one line per (engine, trace, gid:sid) with its alert count, or `-` and 0 when a trace raised no alert.
