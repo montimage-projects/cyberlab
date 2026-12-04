@@ -1,0 +1,54 @@
+{
+  "tls-retry-reset-nat.pcap": {
+    "checks": [
+      {
+        "ok": true,
+        "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+      },
+      {
+        "ok": true,
+        "check": "180 frames (1..10000)"
+      },
+      {
+        "ok": true,
+        "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.180 && tcp.dstport==443' matches 90 frame(s), expected 90..∞ [claim: 5 home devices behind the NAT, each POOL_CONNECTIONS=6 HTTPS connection attempts sending the SYN 1+SYN_RETRIES=3 times, all from the router's one address]"
+      },
+      {
+        "ok": true,
+        "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.180 && tcp.dstport==443' matches 90 frame(s) over 30 tcp.srcport value(s), 3..3 per value, expected every value in 3..3 [claim: each device retries the SYN from the same local port after each RST/ACK (KB 175523), and the router keeps one translated port per attempt]"
+      },
+      {
+        "ok": true,
+        "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.180 && tcp.dstport==443' matches 90 frame(s) with 30 distinct tcp.srcport value(s), expected 30..∞ [claim: 30 parallel connection attempts: 6 pooled sockets on each of the 5 devices]"
+      },
+      {
+        "ok": true,
+        "check": "'tcp.flags.syn==1 && tcp.flags.ack==0 && tcp.dstport==443' matches 90 frame(s) with 1 distinct ip.src value(s), expected 0..1 [claim: every attempt reaches the victim from one address: the router's MASQUERADE hides the 5 devices]"
+      },
+      {
+        "ok": true,
+        "check": "'tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==443 && ip.dst==198.51.100.180' matches 90 frame(s), expected 90..∞ [claim: RFC 9293 3.10.7.1: the closed port answers every SYN with RST/ACK, SEQ=0, all to the router's address]"
+      },
+      {
+        "ok": true,
+        "check": "'tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.seq_raw==0 && ip.src==198.51.100.162 && tcp.srcport==443 && ip.dst==198.51.100.180' matches 90 frame(s), at most 30 in any 1 s window, expected 30..∞ in 1 s [claim: the 5 devices start together (the aligned case): their 30 first SYNs are refused within 1 s]"
+      },
+      {
+        "ok": true,
+        "check": "'tcp.flags.syn==1 && tcp.flags.ack==1 && tcp.srcport==443' matches 0 frame(s), expected 0..0 [claim: port 443 stays closed: no handshake completes]"
+      },
+      {
+        "ok": true,
+        "check": "'ip.src==198.51.100.163' matches 0 frame(s), expected 0..0 [claim: the generator only coordinates and sends nothing]"
+      },
+      {
+        "ok": true,
+        "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network; the home LAN 198.51.100.224/28 stays behind the NAT)]"
+      }
+    ],
+    "frames": 180,
+    "linktype": "ether",
+    "duration": "6.149125 seconds",
+    "sha256": "2a446b1487c7e051404838179cff867cabc4c35f4d940f05fd98a7ca0d135c90"
+  }
+}

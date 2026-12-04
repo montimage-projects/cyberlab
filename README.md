@@ -221,7 +221,7 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 | `port-scan` | attack, benign | 1,024 SYNs / 1,023 RSTs vs 5 HTTP requests |
 | `protocol-capture` | capture | Redis RESP requests and replies, both directions, with an error reply |
 | `nat-gateway` | attack, benign, attack-one-to-one, attack-scan | behind a NAT gateway: 60 × `401` brute-force logins and 18 user requests from 2 attackers and 3 users all arrive from one inside address; the one-to-one twin keeps 5 sources; a scan reaches 20 inside hosts (100 SYNs) from that one address |
-| `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan | the shared benign scenario library: 6 one-byte keep-alives each ACKed, 18 SYN → RST/ACK on a closed :443, 71 GETs over 6 connections, 10 DNS answers, 3 RDP and 3 SMB IPC$ sessions and 9 scan probes from internet sources |
+| `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat | the shared benign scenario library: 6 one-byte keep-alives each ACKed, 18 SYN → RST/ACK on a closed :443, 71 GETs over 6 connections, 10 DNS answers, 3 RDP and 3 SMB IPC$ sessions, 9 scan probes from internet sources, and 90 SYN → RST/ACK on :443 from 5 home devices behind one NAT address |
 
 ## Safety
 

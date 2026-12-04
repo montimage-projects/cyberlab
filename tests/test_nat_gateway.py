@@ -68,7 +68,7 @@ def compose_services(path=None):
                 re.findall(r"(\w+):(?: \{|\n\s+) ?ipv4_address: (\$\{\w+:-[\d.]+\}|[\d.]+)", chunk)}
         mode = re.search(r'network_mode: "([^"]+)"', chunk)
         env = {}
-        m = re.search(r"environment:(?: &(\w+))?\n((?:      .*\n)+)", chunk)
+        m = re.search(r"environment:(?: &(\w+))?[ \t]*(?:#[^\n]*)?\n((?:      .*\n)+)", chunk)
         ref = re.search(r"environment: \*(\w+)", chunk)
         if m:
             for line in m.group(2).splitlines():

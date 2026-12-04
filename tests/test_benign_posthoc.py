@@ -31,15 +31,22 @@ def mapped_pairs(text=None):
     return pairs
 
 
-def replay_counts():
-    """{(engine, trace, sid): alerts} from results.tsv, the output of run.sh."""
-    counts = {}
-    lines = read(os.path.join(POSTHOC, "results.tsv")).splitlines()
+PASSES = ("results.tsv", "results-pass2.tsv")   # first pass (#53), second post-hoc pass (#61)
+
+
+def replay_lines(name):
+    lines = read(os.path.join(POSTHOC, name)).splitlines()
     assert lines[0] == "engine\ttrace\tgid:sid\talerts", lines[0]
-    for line in lines[1:]:
-        engine, trace, key, alerts = line.split("\t")
-        if key != "-":
-            counts[(engine, trace, key.split(":")[1])] = int(alerts)
+    return [line.split("\t") for line in lines[1:]]
+
+
+def replay_counts(passes=PASSES):
+    """{(engine, trace, sid): alerts} from the run.sh outputs of both passes."""
+    counts = {}
+    for name in passes:
+        for engine, trace, key, alerts in replay_lines(name):
+            if key != "-":
+                counts[(engine, trace, key.split(":")[1])] = int(alerts)
     return counts
 
 
@@ -83,8 +90,7 @@ class PostHocReport(unittest.TestCase):
         self.assertNotIn(("tls-retry-reset", "Suricata", "1092002"), report_rows(dropped))
 
     def test_every_scenario_is_replayed_by_both_engines(self):
-        lines = read(os.path.join(POSTHOC, "results.tsv")).splitlines()[1:]
-        seen = {tuple(l.split("\t")[:2]) for l in lines}
+        seen = {tuple(l[:2]) for name in PASSES for l in replay_lines(name)}
         for scenario in re.findall(r"(?m)^## ([a-z-]+)\.pcap$", read(MECHANISM)):
             for engine in ("snort", "suricata"):
                 self.assertIn((engine, scenario), seen)
@@ -92,10 +98,36 @@ class PostHocReport(unittest.TestCase):
     def test_report_is_labelled_post_hoc_and_lists_engines(self):
         text = read(os.path.join(POSTHOC, "README.md"))
         self.assertTrue(text.startswith("# POST-HOC re-test — not used to set any parameter\n"))
-        self.assertIn("No template knob, script, expectation or rule was changed after seeing these results", text)
+        self.assertIn("No first-pass knob default, scenario, expectation or rule was changed after seeing these results",
+                      text)
         for version in ENGINES.values():
             self.assertIn(version, text)
         self.assertIn("### Deviations from #91", text)
+
+    def test_second_pass_is_labelled_and_kept_apart(self):
+        text = read(os.path.join(POSTHOC, "README.md"))
+        section = text.split("## Second post-hoc pass — a variant designed after the first replay\n", 1)[1]
+        section = section.split("\n## ", 1)[0]
+        self.assertIn("**Post-hoc, like the first pass, and designed after it.**", section)
+        self.assertIn("with the first-pass results in view", section)
+        self.assertIn("No parameter, script or expectation of the variant changed after the replay", section)
+        self.assertIn("No internet-scan variant was built", section)
+        first = {l[1] for l in replay_lines("results.tsv")}
+        second = {l[1] for l in replay_lines("results-pass2.tsv")}
+        self.assertNotIn("tls-retry-reset-nat", first, "a second-pass trace must not be mixed into the first pass")
+        self.assertEqual(second, first | {"tls-retry-reset-nat"})
+        same = [l for l in replay_lines("results-pass2.tsv") if l[1] in first]
+        self.assertEqual(same, replay_lines("results.tsv"), "the re-run must reproduce every first-pass row")
+        rows = report_rows(section)
+        for (engine, trace, sid), alerts in replay_counts(("results-pass2.tsv",)).items():
+            if trace == "tls-retry-reset-nat":
+                self.assertEqual(rows[(trace, engine.capitalize(), sid)][0], alerts)
+        counts = replay_counts(("results-pass2.tsv",))
+        for engine, sid in (("Snort", "1091001"), ("Suricata", "1092002")):   # zero rows included
+            alerts, verdict = rows[("tls-retry-reset-nat", engine, sid)]
+            self.assertEqual(alerts, counts.get((engine.lower(), "tls-retry-reset-nat", sid), 0))
+            self.assertEqual(verdict, "reproduced" if alerts else "not reproduced")
+        self.assertIn("Second-pass variant (designed after the first replay)", read(MECHANISM))
 
     def test_committed_traces_match_their_hashes(self):
         sums = read(os.path.join(POSTHOC, "traces", "SHA256SUMS")).split("\n")
