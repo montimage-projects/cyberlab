@@ -42,6 +42,12 @@ class Provenance(unittest.TestCase):
         self.assertIn("org.opencontainers.image.source", text)
         self.assertIn("Apache-2.0 AND MIT", text)
 
+    def test_victim_and_reflector_images_are_digest_pinned(self):
+        compose = read("docker-compose.yml")
+        pinned = "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+        self.assertEqual(compose.count(pinned), 2)
+        self.assertNotIn("image: python:3.12-slim\n", compose)
+
     def test_driver_caps_one_thread_rate_and_duration(self):
         text = read("saddam_driver.py")
         self.assertIn("Saddam.DDoS(socket.gethostbyname(VICTIM_IP), 1, None, event)", text)
