@@ -350,6 +350,72 @@ def topology_summary(prov, origin, trace, path):
     return topo
 
 
+def nat_summary(prov):
+    """Address translation by a NAT gateway, for a lab whose `router` service pins addresses on two
+    networks and sets NAT_ROLE=gateway (the nat-gateway template). Returns None for every other lab,
+    so existing labs are unaffected, and None when the router's environment does not describe a
+    consistent gateway; never raises. It reads the same environment router.sh reads and applies the
+    same convention (router.sh's header): the gateway's inside and outside addresses are the router's
+    pinned addresses inside INSIDE_NET and OUTSIDE_NET, the port-forward is <outside>:FORWARD_PORT ->
+    VICTIM:FORWARD_PORT, inside host k is INSIDE_HOST_FIRST+k behind scan alias SCAN_ALIAS_FIRST+k, and
+    SNAT is masquerade to the inside address, or in ONE_TO_ONE_MODES the k-th SOURCES address ->
+    SNAT_POOL_FIRST+k. `translations` lists the outside services that send in this mode (SEND_MODES in
+    their environment; a service without it is listed)."""
+    services = prov.get("services") or {}
+    router = services.get("router") or {}
+    env = router.get("environment")
+    pinned = router.get("ipv4_address")
+    if not isinstance(pinned, list) or len(pinned) < 2 or env_value(env, "NAT_ROLE") != "gateway":
+        return None
+    try:
+        return _nat_summary(services, pinned, env)
+    except (ValueError, TypeError):
+        return None
+
+
+def _nat_summary(services, pinned, env):
+    get = lambda key: str(env_value(env, key) or "")
+    inside, outside = ipaddress.ip_network(get("INSIDE_NET")), ipaddress.ip_network(get("OUTSIDE_NET"))
+    addrs = [ipaddress.ip_address(a) for a in pinned]
+    gw_in, gw_out = [a for a in addrs if a in inside], [a for a in addrs if a in outside]
+    mode = get("MODE")
+    if inside.overlaps(outside) or len(gw_in) != 1 or len(gw_out) != 1 or mode not in get("MODES").split():
+        return None
+    one_to_one = mode in get("ONE_TO_ONE_MODES").split()
+    victim, port, hosts = ipaddress.ip_address(get("VICTIM")), int(get("FORWARD_PORT")), int(get("INSIDE_HOSTS"))
+    host_first, alias_first = ipaddress.ip_address(get("INSIDE_HOST_FIRST")), ipaddress.ip_address(get("SCAN_ALIAS_FIRST"))
+    pool_first = ipaddress.ip_address(get("SNAT_POOL_FIRST"))
+    sources = [ipaddress.ip_address(s) for s in get("SOURCES").split()]
+    if hosts < 1 or not 1 <= port <= 65535:
+        return None
+    holder = {}
+    for name, sv in services.items():
+        v = (sv or {}).get("ipv4_address")
+        for a in ([v] if isinstance(v, str) else v or []):
+            holder[str(a)] = name
+    victim_svc = holder.get(str(victim), "")
+    translations = []
+    for k, src in enumerate(sources):
+        name = holder.get(str(src), "")
+        send = env_value((services.get(name) or {}).get("environment"), "SEND_MODES")
+        if send is not None and mode not in str(send).split():
+            continue
+        translations.append({"service": name, "role": "attacker" if name.startswith("attacker") else "benign client",
+                             "original": str(src), "translated": str(pool_first + k if one_to_one else gw_in[0])})
+    nat = {
+        "gateway": {"service": "router", "inside": str(gw_in[0]), "outside": str(gw_out[0])},
+        "mode": mode,
+        "snat": "one-to-one" if one_to_one else "masquerade",
+        "port_forwards": [{"protocol": "tcp", "outside": f"{gw_out[0]}:{port}", "inside": f"{victim}:{port}"}],
+        "inside_hosts": [{"address": str(host_first + k), "service": victim_svc, "scan_alias": str(alias_first + k)}
+                         for k in range(hosts)],
+        "translations": translations,
+    }
+    if one_to_one:
+        nat["snat_pool"] = [str(pool_first + k) for k in range(len(sources))]
+    return nat
+
+
 def cmd_provenance(a):
     try:
         ctx = json.load(sys.stdin)
@@ -434,6 +500,9 @@ def cmd_provenance(a):
     topo = topology_summary(prov, a.origin, a.trace, path)
     if topo:
         prov["topology"] = topo
+    nat = nat_summary(prov)
+    if nat:
+        prov["nat"] = nat
     write_atomic(os.path.join(a.lab, "out", a.trace[:-5] + ".provenance.json"),
                  json.dumps(prov, indent=1, ensure_ascii=False) + "\n")
     print(f"{frames} {digest}")
@@ -901,6 +970,28 @@ def addresses_note(pinned):
             "so every run uses the same address; Docker assigns any other address on each run.")
 
 
+INSIDE_HOST_ROLE = "Inside host (scan target)"
+
+
+def nat_roles(nat):
+    """{address: {"role", "service"}} for the inside addresses a NAT gateway's rules explain: its own inside
+    address, the inside hosts (held by the victim) and the one-to-one SNAT pool addresses in use."""
+    if not nat:
+        return {}
+    gw = nat.get("gateway") or {}
+    out = {}
+    for h in nat.get("inside_hosts") or []:
+        out[h.get("address")] = {"role": INSIDE_HOST_ROLE, "service": h.get("service", "")}
+    if gw.get("inside"):
+        out[gw["inside"]] = {"role": "NAT gateway (inside address)", "service": gw.get("service", "")}
+    if nat.get("snat") == "one-to-one":
+        for t in nat.get("translations") or []:
+            out[t.get("translated")] = {"role": f"NAT address of {t.get('service') or t.get('original')}",
+                                        "service": gw.get("service", "")}
+    out.pop(None, None)
+    return out
+
+
 def who_is_who(trace, prov, mech, mission, rows, lab=""):
     """Who sent the trace's frames: one entry per address, the primary roles first.
     Sources, strongest last: the trace (inferred), craft_pcap.py's fixed addresses (crafted), the
@@ -944,6 +1035,10 @@ def who_is_who(trace, prov, mech, mission, rows, lab=""):
         for k in keys:
             if k in stats:
                 role[k] = {"role": label, "service": svc, "how": "recorded"}
+    nat = prov.get("nat") or None
+    for k, e in nat_roles(nat).items():
+        if k in stats:
+            role[k] = dict(e, how="nat")
     if crafted and not role and prov.get("generator", "").startswith("craft_pcap.py"):
         cli, srv = craft_addresses()
         for k in stats:
@@ -1024,10 +1119,10 @@ def who_is_who(trace, prov, mech, mission, rows, lab=""):
         img = sv.get("image") or (f"built from {sv['build']}/" if sv.get("build") else "")
         entry.update({"addr": a, "mac": mac_of.get(a, ""), "image": img, **s})
         out.append(entry)
-    out.sort(key=lambda e: (order.get(e["role"], 2 if e["how"] in ("declared", "recorded") and not e["role"].startswith("Other") else 3), -(e["sent"] + e["recv"])))
+    out.sort(key=lambda e: (order.get(e["role"], 2 if e["how"] in ("declared", "recorded", "nat") and not e["role"].startswith("Other") else 3), -(e["sent"] + e["recv"])))
     return {"kind": kind, "gen": gen_role, "vic": vic_role, "rows": out, "pairs": pairs, "unresolved": unresolved,
             "crafted": crafted, "derived": derived, "script": script, "lab": bool(services), "inferred": any(e["how"] == "inferred" and not e["role"].startswith("Other") for e in out),
-            "pinned": pinned_addresses(prov), "capture_service": capture_namespace(prov)}
+            "pinned": pinned_addresses(prov), "capture_service": capture_namespace(prov), "nat": nat}
 
 
 def mm(s):
@@ -1186,13 +1281,14 @@ def generation_diagram(trace, crafted, prov, verified, command):
 
 
 KNOWN_FROM = {"recorded": "Docker, while the lab ran", "crafted": "craft_pcap.py's fixed addresses",
-              "declared": "`Roles:` line in mechanism.md", "inferred": "inferred from the trace", "address": "the address itself"}
+              "declared": "`Roles:` line in mechanism.md", "inferred": "inferred from the trace", "address": "the address itself",
+              "nat": "the NAT gateway's rules (provenance `nat`)"}
 
 
 def who_section(who):
     """## Who is who: one sentence, a diagram and a table of every address, before any detail."""
     rows = who["rows"]
-    prim = [e for e in rows if not e["role"].startswith("Other")]
+    prim = [e for e in rows if not e["role"].startswith("Other") and e["role"] != INSIDE_HOST_ROLE]
 
     def image(e):
         return "" if not e["image"] else (f"built from `{e['image'][11:]}`" if e["image"].startswith("built from ") else f"`{e['image']}`")
@@ -1227,6 +1323,9 @@ def who_section(who):
     others = [e for e in rows if e["role"].startswith("Other")]
     if others:
         s += f" {len(others)} other address(es) appear in the table."
+    targets = [e for e in rows if e["role"] == INSIDE_HOST_ROLE]
+    if targets:
+        s += f" {len(targets)} inside host address(es) the NAT gateway forwards to appear in the table."
     L += [s, "", who_diagram(who), ""]
     L += ["| Role | Address | MAC | Lab service (image) | Frames sent | Frames received | Known from |",
           "|---|---|---|---|---|---|---|"]
@@ -1251,6 +1350,38 @@ def who_section(who):
                  "the generator is called the attacker only in attack traces (name starting with `attack`, or a `Traces:` line "
                  f"saying the rule fires). {addresses_note(who.get('pinned'))}_")
         L.append("")
+    if who.get("nat"):
+        L += nat_section(who["nat"])
+    return L
+
+
+def nat_section(nat):
+    """### Address translation: each outside source's original address and the address this trace shows."""
+    gw = nat.get("gateway") or {}
+    inside = gw.get("inside", "?")
+    how = (f"rewrites every outside source to its inside address `{inside}` (masquerade)" if nat.get("snat") == "masquerade"
+           else "gives each outside source its own inside address (one-to-one SNAT)")
+    L = ["### Address translation", "",
+         f"The capture sits behind the NAT gateway `{gw.get('service', 'router')}` (outside `{gw.get('outside', '?')}`, "
+         f"inside `{inside}`), which {how}: no outside address appears in this trace.", ""]
+    rows = nat.get("translations") or []
+    if rows:
+        L += ["| Service | Role | Original address (outside, not in this trace) | Seen in this trace as |", "|---|---|---|---|"]
+        for t in rows:
+            svc = f"`{t['service']}`" if t.get("service") else "—"
+            L.append(f"| {md_cell(svc)} | {md_cell(str(t.get('role', '')).capitalize())} | `{t.get('original', '')}` | `{t.get('translated', '')}` |")
+        L.append("")
+    else:
+        L += ["No outside source sends in this trace.", ""]
+    fwd = "; ".join(f"`{p['outside']}` → `{p['inside']}` ({p.get('protocol', 'tcp')})" for p in nat.get("port_forwards") or [])
+    if fwd:
+        L.append(f"Port forward: {fwd}.")
+    hosts = nat.get("inside_hosts") or []
+    if hosts:
+        held = f" (held by `{hosts[0]['service']}`)" if hosts[0].get("service") else ""
+        L.append(f"Scan aliases: {len(hosts)} outside address(es) `{hosts[0]['scan_alias']}`–`{hosts[-1]['scan_alias']}` "
+                 f"map one to one to the inside hosts `{hosts[0]['address']}`–`{hosts[-1]['address']}`{held}.")
+    L.append("")
     return L
 
 
