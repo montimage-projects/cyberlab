@@ -1,3 +1,9 @@
+[THIS PARAGRAPH IS THE .example NOTE — delete it after copying to LIVE-PAYLOAD.]
+This file is LIVE-PAYLOAD.example, a template, NOT an opt-in: live-payload mode stays OFF while it
+has this name. To opt in, an operator who has reviewed references/safety.md ("Live-payload mode")
+copies this file to LIVE-PAYLOAD (its exact name) and deletes this paragraph. 'cyberlab new
+--from msf-live-session' ships this example only, so a fresh lab never opts itself in.
+
 This lab opts in to live-payload mode (references/safety.md, "Live-payload mode").
 
 The victim here runs a WORKING payload. The presence of this file records the per-mission opt-in;

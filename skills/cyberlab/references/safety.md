@@ -64,7 +64,8 @@ and a per-run flag — and it runs the payload only behind a hardening checklist
 
 ### Isolation checklist (enforced by `cyberlab run … --live-payload`)
 
-The policy (`cyberlab check --live-payload`, run before start) requires, on every service that runs
+The policy (run automatically by `cyberlab check` and by `cyberlab run --live-payload` on any lab
+that holds a `LIVE-PAYLOAD` opt-in file) requires, on every service that runs
 the payload (only the runner's capture sidecar — the service named `capture` that runs tcpdump in
 the tools image, shares a lab service's network namespace and mounts nothing — is exempt; any other
 `network_mode: service:<x>` container must comply):
@@ -75,8 +76,8 @@ the tools image, shares a lab service's network namespace and mounts nothing —
 - the engine's default **seccomp** profile (never `seccomp=unconfined`) — the syscall filter stays on;
   `no-new-privileges` is the only `security_opt` accepted (for every lab, live-payload or not): no
   `apparmor`/`seccomp`/`label` profiles, no `*=unconfined`, no `label=disable`, no `systempaths`;
-- `pids_limit` — a fork bomb is bounded;
-- `mem_limit` and `cpus` — memory and CPU are bounded;
+- `pids_limit` (a positive integer; `-1` or `0` mean unlimited and are rejected) — a fork bomb is bounded;
+- `mem_limit` and `cpus` (both positive; `-1`/`0` rejected) — memory and CPU are bounded;
 
 plus the base policy (internal `inhibit_ipv4` networks, no ports, no privileged/host namespaces, no
 engine socket, bind mounts inside the lab). Before the run, `cyberlab run … --live-payload` also
@@ -87,7 +88,9 @@ same seccomp readiness.
 ### Opt-in, both gates required
 
 - **Per mission:** the lab directory holds a `LIVE-PAYLOAD` file (created by the operator after
-  reviewing this section). Its presence records the opt-in in the lab.
+  reviewing this section — e.g. by copying the reference lab's `LIVE-PAYLOAD.example`). Its presence
+  records the opt-in in the lab. `cyberlab new` never copies an opt-in: a template's `LIVE-PAYLOAD`
+  is demoted to `LIVE-PAYLOAD.example` in the new lab, so a fresh lab never opts itself in.
 - **Per run:** `cyberlab run <lab> <mode> --live-payload`.
 
 Both are required: `--live-payload` without the file is refused, and a lab that holds the file is
@@ -96,8 +99,12 @@ live-payload capture records `"live_payload": true`, and `out/REMOTE-ONLY.txt` l
 every capture so the host can confirm what must not leave it.
 
 The reference lab is `assets/labs/msf-live-session/` (Metasploit `python/meterpreter/reverse_tcp`:
-stage transfer, live TLV session and shell I/O). It needs the pinned Metasploit image from issue #59
-(`CYBERLAB_MSF_IMAGE`); the Windows Meterpreter half depends on issue #54 (a Windows payload cannot
+stage transfer, live TLV session and shell I/O). Its operator image is the lab's own:
+`msf-image/Dockerfile` builds from the official `metasploitframework/metasploit-framework:6.5.14`
+image pinned by digest, clears the upstream entrypoint (which adds a user and calls `su-exec`) and
+removes the file capabilities on `ruby` and `nmap`, so it runs read-only with every capability
+dropped and gains nothing. That image has not yet been built or run under this checklist; the first
+live run on an approved host is what checks it. The Windows Meterpreter half depends on issue #54 (a Windows payload cannot
 execute in a Linux container). **This threat model and checklist are to be reviewed before a
 live-payload lab is run or merged.**
 

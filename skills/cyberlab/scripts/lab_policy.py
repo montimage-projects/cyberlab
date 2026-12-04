@@ -35,6 +35,7 @@ Prints one PASS/FAIL/WARN line per check; exits 0 when nothing failed, 2 when a 
 1 on a usage or input error. Symlinks inside the lab are rejected by `cyberlab` before this runs.
 """
 import argparse
+import math
 import ipaddress
 import json
 import os
@@ -300,6 +301,58 @@ def check_runner(services, tools_image, r):
         r.ok("runner services generator, capture (tcpdump in the tools image)")
 
 
+def _positive_int(value):
+    """An int strictly greater than 0, else None. Rejects None, 0, -1 (Docker's 'unlimited'),
+    negatives and non-ints. Docker treats pids_limit: -1 as unbounded, so bool(-1) being True must
+    not count as 'a limit is set'."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value > 0 else None
+
+
+def _positive_quantity(value):
+    """A positive memory size (bytes int, or a string like '512m'/'1g'/'1073741824'), else None.
+    Rejects None, 0, -1 and negatives, so mem_limit: -1 (unlimited) or 0 never passes."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value if value > 0 and math.isfinite(value) else None
+    if not isinstance(value, str):
+        return None
+    s = value.strip().lower()
+    if not s:
+        return None
+    units = {"b": 1, "k": 1024, "kb": 1024, "m": 1024 ** 2, "mb": 1024 ** 2,
+             "g": 1024 ** 3, "gb": 1024 ** 3, "t": 1024 ** 4, "tb": 1024 ** 4}
+    num, unit = s, ""
+    for u in sorted(units, key=len, reverse=True):
+        if s.endswith(u):
+            num, unit = s[: -len(u)], u
+            break
+    try:
+        n = float(num)
+    except ValueError:
+        return None
+    n *= units.get(unit, 1)
+    return n if n > 0 and math.isfinite(n) else None
+
+
+def _positive_cpus(value):
+    """A positive CPU fraction (float/int, or a numeric string like '1.5'), else None.
+    Rejects None, 0, -1 and negatives."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value if value > 0 and math.isfinite(value) else None
+    if not isinstance(value, str):
+        return None
+    try:
+        n = float(value.strip())
+    except (ValueError, AttributeError):
+        return None
+    return n if n > 0 and math.isfinite(n) else None
+
+
 def check_live_payload(name, svc, r):
     """Hardening checklist a live-payload service (one that runs a working payload) must meet, on
     top of the base policy. references/safety.md, "Live-payload mode". The capture sidecar shares a
@@ -326,12 +379,16 @@ def check_live_payload(name, svc, r):
     if other:
         r.fail(where, f"sets security_opt {', '.join(other)}, outside the live-payload allowlist (no-new-privileges only)",
                "remove it; a live-payload service keeps the engine's default seccomp/AppArmor/SELinux confinement")
-    if not svc.get("pids_limit"):
-        r.fail(where, "sets no pids_limit, so a fork bomb in the payload is unbounded", "set pids_limit: <N>")
-    if not svc.get("mem_limit"):
-        r.fail(where, "sets no mem_limit", "set mem_limit: <size, e.g. 512m>")
-    if not svc.get("cpus"):
-        r.fail(where, "sets no cpus bound", "set cpus: <fraction, e.g. 1.0>")
+    if _positive_int(svc.get("pids_limit")) is None:
+        r.fail(where, f"sets no positive pids_limit (got {svc.get('pids_limit')!r}), so a fork bomb "
+               "in the payload is unbounded; -1 and 0 mean unlimited in Docker",
+               "set pids_limit to an integer > 0, e.g. pids_limit: 512")
+    if _positive_quantity(svc.get("mem_limit")) is None:
+        r.fail(where, f"sets no positive mem_limit (got {svc.get('mem_limit')!r}); -1 and 0 are unbounded",
+               "set mem_limit to a positive size, e.g. mem_limit: 512m")
+    if _positive_cpus(svc.get("cpus")) is None:
+        r.fail(where, f"sets no positive cpus bound (got {svc.get('cpus')!r}); -1 and 0 are unbounded",
+               "set cpus to a positive fraction, e.g. cpus: 1.0")
     if not svc.get("tmpfs"):
         r.warn(where, "declares no tmpfs; a read_only payload container usually needs a writable tmpfs for /tmp")
     if r.failed == before:

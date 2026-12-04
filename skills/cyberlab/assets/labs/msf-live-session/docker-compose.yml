@@ -3,8 +3,9 @@
 # The victim runs a WORKING payload. It runs ONLY under the hardening checklist (read_only, cap_drop
 # ALL, no-new-privileges, the engine's default seccomp, pids/mem/cpu limits) on an internal network
 # with no route out and no DNS. Captures stay on the host; out/REMOTE-ONLY.txt lists their hashes.
-# Requires the pinned Metasploit image from issue #59 (set CYBERLAB_MSF_IMAGE) and a host whose
-# operator has reviewed references/safety.md and created the LIVE-PAYLOAD file in this lab.
+# The operator image is built from this lab's msf-image/Dockerfile (the official Metasploit Framework
+# image pinned to 6.5.14 by tag and digest, amd64). The run needs a host whose operator has reviewed
+# references/safety.md and created the LIVE-PAYLOAD file in this lab.
 name: cyberlab-msf-live-session
 networks:
   lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge; no DNS
@@ -13,7 +14,8 @@ networks:
     driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
 services:
   generator:   # the operator: a Metasploit multi/handler plus a scripted post-exploitation sequence
-    image: ${CYBERLAB_MSF_IMAGE:-cyberlab/metasploit:local}   # built by issue #59
+    build: ./msf-image   # metasploitframework/metasploit-framework:6.5.14@sha256:bec4e92c…, see its Dockerfile
+    platform: linux/amd64   # the pinned upstream manifest is amd64-only
     networks: [lab]
     read_only: true
     cap_drop: [ALL]

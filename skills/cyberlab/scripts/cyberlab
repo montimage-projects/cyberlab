@@ -162,6 +162,13 @@ cmd_new() {
   mkdir -p "$dir" || die "new: cannot create $dir."
   cp -Rn "$SKILL_DIR/assets/labs/$from/." "$dir/" 2>/dev/null   # -n keeps mission.md/expect.json; BSD cp exits 1 when it skips
   [ -f "$dir/docker-compose.yml" ] || die "new: cannot copy the template into $dir."
+  # Live-payload is opt-in only: a new lab must never inherit an opt-in from its template. If the
+  # template shipped a LIVE-PAYLOAD file, demote it so the operator must re-create it after review
+  # (references/safety.md, "Live-payload mode").
+  if [ -f "$dir/LIVE-PAYLOAD" ]; then
+    mv -f "$dir/LIVE-PAYLOAD" "$dir/LIVE-PAYLOAD.example" || die "new: could not demote the template's LIVE-PAYLOAD opt-in in $dir; remove $dir/LIVE-PAYLOAD before using the lab." 2
+    echo "NOTE new $dir is a live-payload template; its opt-in was NOT copied. To run the working payload, review references/safety.md, harden the lab, then create $dir/LIVE-PAYLOAD."
+  fi
   local short; short="$(basename "$dir" | tr '[:upper:]_. ' '[:lower:]---' | tr -cd 'a-z0-9-')"
   sed -i.bak "s/^name: cyberlab-.*/name: cyberlab-$short/" "$dir/docker-compose.yml" && rm -f "$dir/docker-compose.yml.bak"
   echo "PASS new $dir (template $from, project cyberlab-$short). Next: edit it and expect.json, then: cyberlab check $dir"
@@ -173,9 +180,14 @@ cmd_check() { # checks the lab once per mode named in expect.json (variables can
   local lab; lab="$(abspath "$1")"
   local modes m rc=0; modes="$( [ -f "$lab/expect.json" ] && modes_of "$lab")"
   [ -n "$modes" ] || { echo "NOTE check: no expect.json traces yet; checking with MODE unset"; modes="-"; }
+  # A lab that has opted in to live-payload mode (it holds a LIVE-PAYLOAD file) is checked against
+  # the hardening checklist too, matching what 'cyberlab run --live-payload' enforces
+  # (references/safety.md, "Live-payload mode").
+  local runner_opts="--runner"
+  if [ -f "$lab/LIVE-PAYLOAD" ]; then runner_opts="--runner --live-payload"; echo "NOTE check: live-payload lab; also checking the hardening checklist"; fi
   for m in $modes; do
     if [ "$m" = "-" ]; then unset MODE PCAP; else export MODE="$m" PCAP="$m"; echo "--- mode $m"; fi
-    policy "$lab" --runner || rc=2
+    policy "$lab" $runner_opts || rc=2
   done
   return "$rc"
 }
@@ -286,7 +298,7 @@ for p in sorted(glob.glob(os.path.join(out, "*.pcap"))):
 with open(os.path.join(out, "REMOTE-ONLY.txt"), "w") as f:
     f.write("\n".join(hdr + rows) + "\n")
 print("PASS remote-only out/REMOTE-ONLY.txt lists " + str(len(rows)) + " capture hash(es)")
-' || echo "NOTE live-payload could not write out/REMOTE-ONLY.txt (above)"
+' || die "could not write out/REMOTE-ONLY.txt (above): a live-payload run must hash every capture so the host can confirm what must not leave it (references/safety.md). The captures are in $1/out." 2
 }
 
 cmd_run() {

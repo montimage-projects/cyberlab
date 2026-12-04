@@ -4,12 +4,12 @@
 sysinfo
 getuid
 getpid
-# a short interactive shell: identity and a directory listing, read-only
-shell
-whoami
-id
-ls -la /lab/payload
-exit
-# pull one dummy file the lab created, to exercise the channelised download path
+# read-only identity and a directory listing. -f /bin/sh runs one self-terminating 'sh -c' command;
+# -c channelises its stdio over the Meterpreter session (that traffic is what the capture wants) and
+# -i reads that channel back. The command exits on its own, so -i returns (unlike a bare 'shell',
+# which waited forever and swallowed the commands typed after it). No shell is left open.
+execute -f /bin/sh -c -i -a "-c 'whoami; id; ls -la /lab/payload'"
+# pull one dummy file the lab created, to exercise the channelised download path (before any exit)
 download /lab/payload/README.md /tmp/README.downloaded
+# single final exit: closes the Meterpreter session only after the shell output and the download
 exit

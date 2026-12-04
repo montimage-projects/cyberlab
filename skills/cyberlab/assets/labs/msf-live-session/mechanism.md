@@ -2,7 +2,8 @@
 
 **Who is who:** the attacker is the `generator` service, the Metasploit operator running
 `exploit/multi/handler` with `python/meterpreter/reverse_tcp` and a scripted post-exploitation
-sequence (operator.rc, operator_session.rc); the victim is the `victim` service running the
+sequence (operator.rc, operator_session.rc), in an image built from `msf-image/Dockerfile`
+(Metasploit Framework 6.5.14, the official image pinned by tag and digest); the victim is the `victim` service running the
 generated Python stager, which dials back to the operator. Docker gives them new addresses on every
 run: each trace's document reads the real addresses from the capture. The `capture` sidecar runs
 tcpdump in the tools image and shares the operator's network namespace.
