@@ -60,7 +60,7 @@ def compose_services(path=None):
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
     body = text.split("\nservices:\n", 1)[1]
-    chunks = re.split(r"^  ([a-z0-9-]+):\n", body, flags=re.M)[1:]
+    chunks = re.split(r"^  ([a-z0-9-]+):[ \t]*(?:#[^\n]*)?\n", body, flags=re.M)[1:]
     services = {}
     anchors = {}
     for name, chunk in zip(chunks[::2], chunks[1::2]):
