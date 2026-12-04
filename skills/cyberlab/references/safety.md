@@ -35,6 +35,72 @@ Docker's rule for an internal network drops traffic from the lab bridge to addre
 
 How the `benign-noise` template keeps to these rules: its `smb` mode sends only SMB1 Negotiate, an anonymous Session Setup and a Tree Connect to `IPC$`, never a Trans or Trans2 request, so it carries no MS17-010 check or exploit bytes (rule 2, checked by an expectation); its DNS and HTTP names are under `.invalid` (rule 3, checked on `dns.pcap`); its RDP cookie names Windows' built-in `Administrator` account with no password (rule 5: no real credentials); and `tls-retry-reset` sends only SYNs to a closed port 443, so no TLS byte is exchanged.
 
+## Live-payload mode
+
+Rules 1–5 above forbid running a working payload, so a default lab captures only the **stage
+transfer**: a Metasploit handler sends the stage to an emulator that reads it and runs nothing. No
+real post-exploitation traffic is ever captured — no Meterpreter TLV session, no shell I/O, no
+keep-alives. Detection rules then get tuned on what the lab can produce, which is not what the
+attack sends after the stage (security-rule-generator #90 / PR #117: every Windows Meterpreter stage
+rule fired 0 times; only the hand-emulated session rules caught anything).
+
+**Live-payload mode** is a deliberate, reviewed exception to rule 2 for one purpose: capturing real
+post-exploitation session traffic. It is **off by default** and gated twice — a per-mission opt-in
+and a per-run flag — and it runs the payload only behind a hardening checklist the policy enforces.
+
+### Threat model
+
+- **Docker is not a VM boundary** (see *What it does not enforce*). A kernel or runtime escape from
+  the container bypasses every control below. Run live-payload labs on a **disposable host** — a
+  throwaway VM is best — or with a hardened runtime (`cyberlab doctor` reports gVisor `runsc` or
+  Kata when the engine has them). Never run one on a workstation you care about.
+- **The network is the main containment.** Every lab network is already `internal` with
+  `inhibit_ipv4`, so the payload has **no route out, no host services and no DNS**: a reverse shell
+  can reach only the lab operator, and exfiltration and C2 to the real internet fail. That failure
+  is the design, not a bug.
+- **The payload bytes and the captures are weapons/data: they stay on the lab host.** Only hashes
+  (`out/REMOTE-ONLY.txt`) and the trace documents are copied out, as the rule writers already do.
+  A generated payload is never committed (the reference lab's `payload/` is git-ignored).
+
+### Isolation checklist (enforced by `cyberlab run … --live-payload`)
+
+The policy (`cyberlab check --live-payload`, run before start) requires, on every service that runs
+the payload (only the runner's capture sidecar — the service named `capture` that runs tcpdump in
+the tools image, shares a lab service's network namespace and mounts nothing — is exempt; any other
+`network_mode: service:<x>` container must comply):
+
+- `read_only: true` — no writes to the container filesystem; writable paths are `tmpfs` only;
+- `cap_drop: [ALL]` and **no** `cap_add` — no Linux capabilities, not even NET_RAW/NET_ADMIN;
+- `security_opt: ["no-new-privileges:true"]` — no setuid escalation;
+- the engine's default **seccomp** profile (never `seccomp=unconfined`) — the syscall filter stays on;
+  `no-new-privileges` is the only `security_opt` accepted (for every lab, live-payload or not): no
+  `apparmor`/`seccomp`/`label` profiles, no `*=unconfined`, no `label=disable`, no `systempaths`;
+- `pids_limit` — a fork bomb is bounded;
+- `mem_limit` and `cpus` — memory and CPU are bounded;
+
+plus the base policy (internal `inhibit_ipv4` networks, no ports, no privileged/host namespaces, no
+engine socket, bind mounts inside the lab). Before the run, `cyberlab run … --live-payload` also
+pre-checks the engine (`live_payload_preflight`): it **refuses to start** unless the engine reports
+seccomp support, and notes whether a hardened runtime is available. `cyberlab doctor` reports the
+same seccomp readiness.
+
+### Opt-in, both gates required
+
+- **Per mission:** the lab directory holds a `LIVE-PAYLOAD` file (created by the operator after
+  reviewing this section). Its presence records the opt-in in the lab.
+- **Per run:** `cyberlab run <lab> <mode> --live-payload`.
+
+Both are required: `--live-payload` without the file is refused, and a lab that holds the file is
+refused in the default mode — so the default **never** runs a working payload. The provenance of a
+live-payload capture records `"live_payload": true`, and `out/REMOTE-ONLY.txt` lists the SHA-256 of
+every capture so the host can confirm what must not leave it.
+
+The reference lab is `assets/labs/msf-live-session/` (Metasploit `python/meterpreter/reverse_tcp`:
+stage transfer, live TLV session and shell I/O). It needs the pinned Metasploit image from issue #59
+(`CYBERLAB_MSF_IMAGE`); the Windows Meterpreter half depends on issue #54 (a Windows payload cannot
+execute in a Linux container). **This threat model and checklist are to be reviewed before a
+live-payload lab is run or merged.**
+
 ## Stopping everything
 
 `cyberlab status` lists lab containers, networks, volumes and the images built for labs; `cyberlab down <lab>` stops one (`--images` also removes the images built for it); `cyberlab nuke` removes every `cyberlab-*` container, network and volume (`--images`: and every image built for a cyberlab lab). Pulled images and the tools image are never removed. The skill asks before any image removal and before `nuke`.

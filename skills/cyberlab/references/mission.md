@@ -260,6 +260,24 @@ Every scenario default comes from an OS, browser or protocol source cited in the
 
 A rule that passes on lab traces can still fail on the evaluation dataset for reasons that have nothing to do with its logic: offloaded TCP/UDP checksums, the pcapng format, frames cut to a snap length, nanosecond timestamps. When the consumer is a detection-rule skill, run `cyberlab profile <lab> --set rule-test` after the traces verify. It derives each trace under `checksum-bad` and `pcapng` into `out/profiles/<profile>/`, and the consumer runs its rule on those traces too. Add `snaplen-200` (reported, not gating) when the dataset cuts frames. `references/capture-profiles.md` lists the profiles, the flag each engine needs (Snort `-k none`, Suricata `-k none`, Zeek `-C`) and the `test_rule.sh` contract. Profiles are validated on lab traffic only, never tuned on the evaluation captures.
 
+## Live-payload missions
+
+Almost every mission follows rules 1–5 (`references/safety.md`): the generator sends detection
+strings, never a working payload. A few missions need the **real post-exploitation session** an
+emulator cannot produce (a live Meterpreter TLV session, shell I/O): those use **live-payload mode**,
+a reviewed exception described in `references/safety.md` → *Live-payload mode*. It is off by default
+and never chosen implicitly.
+
+- Use it only when the consumer needs real session/shell traffic and says so, and only after
+  reviewing the threat model and isolation checklist in `references/safety.md`.
+- The mission opts in explicitly: the brief's `Generator:` line reads `lab (live payload)` with the
+  reason, the lab directory holds a `LIVE-PAYLOAD` file, and the services carry the hardening
+  checklist. The run is `cyberlab run <lab> <mode> --live-payload`; both the file and the flag are
+  required, so the default never runs the payload.
+- The captures **stay on the lab host**: the hand-off names `out/REMOTE-ONLY.txt` (the capture
+  hashes) and the trace documents, never the pcaps. The provenance records `"live_payload": true`.
+- Prefer the `msf-live-session` template.
+
 ## Examples
 
 **A rule generator needs evidence for an FTP brute-force rule.** The caller states: FTP, failed logins in a time window, the rule must stay silent on a normal login.

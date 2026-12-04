@@ -22,7 +22,11 @@ explicitly allowed:
               hostname, expose, tmpfs, read_only, init, stop_grace_period, stop_signal, platform,
               pull_policy, stdin_open, tty, cap_add (NET_RAW/NET_ADMIN only), cap_drop, networks
               (declared, internal), network_mode (service:<lab service> or none), volumes (bind
-              inside the lab, named lab volumes, tmpfs), restart (no)
+              inside the lab, named lab volumes, tmpfs), restart (no), security_opt
+              (no-new-privileges only), mem_limit, pids_limit, cpus, shm_size
+  --live-payload  every service except the runner's capture sidecar (named capture, tools image,
+              tcpdump) must be hardened: read_only, cap_drop ALL, no cap_add, no-new-privileges,
+              pids/mem/cpu limits
   --runner    services generator and capture exist; capture runs tcpdump in the tools image,
               shares a lab service's network namespace and mounts nothing (its trace is copied
               out by `cyberlab run`, so no other process can plant one)
@@ -45,7 +49,9 @@ VOL_KEYS = {"name", "labels", "driver"}
 SVC_KEYS = {"image", "build", "command", "entrypoint", "environment", "working_dir", "user",
             "depends_on", "healthcheck", "labels", "hostname", "expose", "tmpfs", "read_only",
             "init", "stop_grace_period", "stop_signal", "platform", "pull_policy", "stdin_open",
-            "tty", "cap_add", "cap_drop", "networks", "network_mode", "volumes", "restart"}
+            "tty", "cap_add", "cap_drop", "networks", "network_mode", "volumes", "restart",
+            # live-payload hardening knobs (always allowed; required only under --live-payload)
+            "security_opt", "mem_limit", "pids_limit", "cpus", "shm_size"}
 BUILD_KEYS = {"context", "dockerfile", "args", "target"}
 MOUNT_KEYS = {"type", "source", "target", "read_only", "bind", "volume", "tmpfs"}
 NET_OPT_KEYS = {"aliases", "ipv4_address", "ipv6_address"}
@@ -58,6 +64,9 @@ POOL_KEYS = {"subnet", "gateway", "ip_range"}
 FAKE_WAN = tuple(ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"))
 FAKE_WAN_TEXT = "192.0.2.0/24, 198.51.100.0/24 or 203.0.113.0/24"
 SOCK_NAMES = ("docker.sock", "containerd.sock", "podman.sock", "crio.sock")
+# security_opt allowlist (entries normalised key=value). Everything else - seccomp/apparmor/label
+# profiles, any *=unconfined, label=disable, systempaths=* - would weaken the engine's defaults.
+SECURITY_OPTS = {"no-new-privileges", "no-new-privileges=true"}
 
 
 def die(msg):
@@ -157,6 +166,34 @@ def warn_source_build(name, dockerfile, r, build_args=None):
             r.warn(f"service {name}", f"Dockerfile line {fetch['line']} RUN fetches with {fetch['tool']} but the Dockerfile pins no checksum; use ADD --checksum=sha256:<hash> for a pinned archive instead")
 
 
+def norm_security_opts(svc):
+    """security_opt entries as key=value strings (compose also accepts key:value)."""
+    opts = svc.get("security_opt") or []
+    if isinstance(opts, str):
+        opts = [opts]
+    return [str(o).strip().replace(":", "=", 1) for o in opts]
+
+
+def capture_cmd_problems(cap):
+    """Why a service is not the runner's tcpdump capture command, or [] when it is."""
+    cmd = cap.get("command") or []
+    cmd = cmd.split() if isinstance(cmd, str) else [str(c) for c in cmd]
+    if cap.get("entrypoint") or not cmd or cmd[0] != "tcpdump" or "-w" not in cmd[:-1]:
+        return ["command is not `tcpdump ... -w /cap/<trace>`"]
+    if not cmd[cmd.index("-w") + 1].startswith("/cap/"):
+        return ["tcpdump does not write under /cap/"]
+    return []
+
+
+def is_capture_sidecar(name, svc, tools_image):
+    """True only for the runner's capture service: named capture, the tools image, tcpdump writing
+    under /cap/, sharing a lab service's namespace, mounting and building nothing. Anything else -
+    including another network_mode service:<x> container - is a payload-capable service."""
+    return (name == "capture" and bool(tools_image) and svc.get("image") == tools_image
+            and not capture_cmd_problems(svc) and not svc.get("volumes") and not svc.get("build")
+            and str(svc.get("network_mode") or "").startswith("service:"))
+
+
 def check_service(name, svc, ctx, r):
     where = f"service {name}"
     before = r.failed
@@ -187,6 +224,10 @@ def check_service(name, svc, ctx, r):
     caps = {str(c).upper().removeprefix("CAP_") for c in (svc.get("cap_add") or [])}
     if caps - ALLOWED_CAPS:
         r.fail(where, f"cap_add {','.join(sorted(caps - ALLOWED_CAPS))} is not allowed", "keep cap_add to NET_RAW and NET_ADMIN")
+    bad_opts = [o for o in norm_security_opts(svc) if o not in SECURITY_OPTS]
+    if bad_opts:
+        r.fail(where, f"security_opt {', '.join(bad_opts)} is not allowed (it would weaken the engine's default confinement)",
+               'keep security_opt to ["no-new-privileges:true"]; never set seccomp/apparmor/label profiles, *=unconfined or systempaths')
     restart = str(svc.get("restart") or "no")
     if restart != "no":
         r.fail(where, f"restart: {restart} can restart the lab outside a run", "remove restart:")
@@ -245,15 +286,10 @@ def check_runner(services, tools_image, r):
                "copy a template (cyberlab templates): run waits for generator and stops capture")
         return
     cap = services["capture"] or {}
-    cmd = cap.get("command") or []
-    cmd = cmd.split() if isinstance(cmd, str) else [str(c) for c in cmd]
     bad = []
     if tools_image and cap.get("image") != tools_image:
         bad.append(f"image {cap.get('image')} is not the tools image {tools_image}")
-    if cap.get("entrypoint") or not cmd or cmd[0] != "tcpdump" or "-w" not in cmd[:-1]:
-        bad.append("command is not `tcpdump ... -w /cap/<trace>`")
-    elif not cmd[cmd.index("-w") + 1].startswith("/cap/"):
-        bad.append("tcpdump does not write under /cap/")
+    bad += capture_cmd_problems(cap)
     if cap.get("volumes") or cap.get("build"):
         bad.append("capture mounts volumes or is built")
     if not str(cap.get("network_mode") or "").startswith("service:"):
@@ -264,10 +300,50 @@ def check_runner(services, tools_image, r):
         r.ok("runner services generator, capture (tcpdump in the tools image)")
 
 
+def check_live_payload(name, svc, r):
+    """Hardening checklist a live-payload service (one that runs a working payload) must meet, on
+    top of the base policy. references/safety.md, "Live-payload mode". The capture sidecar shares a
+    lab service's network namespace and only runs tcpdump in the tools image, so it is exempt
+    (is_capture_sidecar); every other service, network_mode service:<x> included, must comply."""
+    where = f"live-payload {name}"
+    before = r.failed
+    if svc.get("read_only") is not True:
+        r.fail(where, "is not read_only, so a payload can write the container filesystem",
+               "set read_only: true and give any writable path as tmpfs")
+    caps = {str(c).upper().removeprefix("CAP_") for c in (svc.get("cap_drop") or [])}
+    if "ALL" not in caps:
+        r.fail(where, "does not cap_drop ALL", "set cap_drop: [ALL]")
+    if svc.get("cap_add"):
+        r.fail(where, f"adds capabilities {svc.get('cap_add')} a live-payload service must not have",
+               "remove cap_add from a live-payload service")
+    opts = norm_security_opts(svc)
+    if not set(opts) & SECURITY_OPTS:
+        r.fail(where, "does not set no-new-privileges", 'add security_opt: ["no-new-privileges:true"]')
+    if "seccomp=unconfined" in opts:
+        r.fail(where, "runs seccomp=unconfined, so the kernel syscall filter is off",
+               "drop seccomp=unconfined; let the engine apply its default seccomp profile")
+    other = [o for o in opts if o not in SECURITY_OPTS and o != "seccomp=unconfined"]
+    if other:
+        r.fail(where, f"sets security_opt {', '.join(other)}, outside the live-payload allowlist (no-new-privileges only)",
+               "remove it; a live-payload service keeps the engine's default seccomp/AppArmor/SELinux confinement")
+    if not svc.get("pids_limit"):
+        r.fail(where, "sets no pids_limit, so a fork bomb in the payload is unbounded", "set pids_limit: <N>")
+    if not svc.get("mem_limit"):
+        r.fail(where, "sets no mem_limit", "set mem_limit: <size, e.g. 512m>")
+    if not svc.get("cpus"):
+        r.fail(where, "sets no cpus bound", "set cpus: <fraction, e.g. 1.0>")
+    if not svc.get("tmpfs"):
+        r.warn(where, "declares no tmpfs; a read_only payload container usually needs a writable tmpfs for /tmp")
+    if r.failed == before:
+        r.ok(where + " hardened (read_only, cap_drop ALL, no-new-privileges, seccomp on, pids/mem/cpu limits)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--lab-dir", action="append", required=True, help="absolute lab directory (repeat for an alias)")
     ap.add_argument("--runner", action="store_true", help="also check the generator/capture contract")
+    ap.add_argument("--live-payload", action="store_true",
+                    help="also require the hardening checklist for a lab that runs a working payload")
     ap.add_argument("--tools-image", default="", help="image the capture service must use")
     ap.add_argument("--lab-mount", default="", help="path where the lab directory is mounted inside this container")
     ap.add_argument("--config", help="read the compose JSON from this file instead of stdin")
@@ -341,6 +417,11 @@ def main():
             r.warn(f"service {s}", f"image {img} is not pinned to a tag or digest")
     if a.runner:
         check_runner(services, a.tools_image, r)
+    if a.live_payload:
+        confined = [s for s, spec in services.items() if not is_capture_sidecar(s, spec or {}, a.tools_image)]
+        r.lines.append("--- live-payload hardening (references/safety.md): every network is already internal with inhibit_ipv4, so no route out and no DNS")
+        for s in confined:
+            check_live_payload(s, services.get(s) or {}, r)
 
     print("\n".join(r.lines))
     if r.failed:

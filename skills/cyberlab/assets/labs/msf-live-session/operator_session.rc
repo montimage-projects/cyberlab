@@ -1,0 +1,15 @@
+# Scripted post-exploitation sequence, run once per session via AutoRunScript. Fixed and minimal,
+# so the session traffic is repeatable. It does nothing destructive: it reads basic facts, runs a
+# couple of read-only shell commands, pulls one dummy file, and exits (references/safety.md rule 2).
+sysinfo
+getuid
+getpid
+# a short interactive shell: identity and a directory listing, read-only
+shell
+whoami
+id
+ls -la /lab/payload
+exit
+# pull one dummy file the lab created, to exercise the channelised download path
+download /lab/payload/README.md /tmp/README.downloaded
+exit

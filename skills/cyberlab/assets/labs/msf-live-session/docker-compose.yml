@@ -1,0 +1,49 @@
+# summary: LIVE PAYLOAD (opt-in): real Linux/Python Meterpreter reverse_tcp — stage transfer, Meterpreter TLV session and shell I/O, on an isolated hardened lab
+# Run (opt-in only, references/safety.md "Live-payload mode"):  cyberlab run <lab> session --live-payload
+# The victim runs a WORKING payload. It runs ONLY under the hardening checklist (read_only, cap_drop
+# ALL, no-new-privileges, the engine's default seccomp, pids/mem/cpu limits) on an internal network
+# with no route out and no DNS. Captures stay on the host; out/REMOTE-ONLY.txt lists their hashes.
+# Requires the pinned Metasploit image from issue #59 (set CYBERLAB_MSF_IMAGE) and a host whose
+# operator has reviewed references/safety.md and created the LIVE-PAYLOAD file in this lab.
+name: cyberlab-msf-live-session
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge; no DNS
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+services:
+  generator:   # the operator: a Metasploit multi/handler plus a scripted post-exploitation sequence
+    image: ${CYBERLAB_MSF_IMAGE:-cyberlab/metasploit:local}   # built by issue #59
+    networks: [lab]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: 1g
+    cpus: "1.5"
+    tmpfs: ["/tmp", "/msf"]
+    volumes:
+      - "./operator.rc:/lab/operator.rc:ro"
+      - "./operator_session.rc:/lab/operator_session.rc:ro"
+      - "./payload:/lab/payload"    # msfvenom writes the generated stager here; it stays on the host
+    command: ["msfconsole", "-q", "-n", "-r", "/lab/operator.rc"]
+  victim:      # runs the generated Linux/Python Meterpreter payload, connecting back to the operator
+    image: python:3.12-slim
+    networks: [lab]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: "0.5"
+    tmpfs: ["/tmp"]
+    volumes: ["./payload:/lab/payload:ro"]
+    depends_on:
+      generator: { condition: service_started }
+      capture: { condition: service_healthy }
+    command: ["sh", "-c", "sleep 4; exec python3 /lab/payload/stager.py"]
+  capture:     # tcpdump in the tools image, sharing the operator's network namespace
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:generator"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-session}.pcap tcp
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-session}.pcap"], interval: 1s, retries: 30 }

@@ -436,7 +436,7 @@ def cmd_provenance(a):
     prov = {"trace": a.trace, "origin": a.origin, "generator": a.generator, "lab": os.path.basename(ctx.pop("lab_name", "") or a.lab.rstrip("/")),
             "created_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "frames": frames, "sha256": digest}
-    for k in ("project", "generator_exit", "dropped", "images", "addresses"):
+    for k in ("project", "generator_exit", "dropped", "images", "addresses", "live_payload", "captures"):
         if k in ctx:
             prov[k] = ctx.pop(k)
     prov["cyberlab_version"] = a.version

@@ -147,5 +147,144 @@ class Rejected(unittest.TestCase):
         self.assertFail(lab(pool(subnet="203.0.113.0/24"), driver_opts={}), f"{INHIBIT} is not \"true\"")
 
 
+def check_live(cfg):
+    """As check(), with --live-payload so the hardening checklist runs."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(cfg, f)
+    try:
+        p = subprocess.run([sys.executable, SCRIPT, "--lab-dir", "/abs/lab", "--config", f.name,
+                            "--tools-image", "cyberlab/tools:local", "--live-payload"],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(f.name)
+    return p.returncode, p.stdout + p.stderr
+
+
+HARD = {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
+        "pids_limit": 200, "mem_limit": "512m", "cpus": "1.0", "tmpfs": ["/tmp"],
+        "networks": {"lab": None}}
+
+
+def live_lab(victim=None, generator=None, capture=True):
+    """A hardened live-payload model: victim + generator carry HARD; an optional capture sidecar
+    (tools image, shares the victim namespace) is exempt from the checklist."""
+    cfg = copy.deepcopy(BASE)
+    cfg["services"]["victim"] = copy.deepcopy(victim if victim is not None else {**HARD, "image": "cyberlab-msf-victim:local"})
+    cfg["services"]["generator"] = copy.deepcopy(generator if generator is not None else {**HARD, "image": "cyberlab/metasploit:local"})
+    if capture:
+        cfg["services"]["capture"] = {"image": "cyberlab/tools:local", "network_mode": "service:victim",
+                                      "command": "tcpdump -w /cap/attack.pcap"}
+    return cfg
+
+
+class LivePayload(unittest.TestCase):
+    def assertLivePass(self, cfg, *needles):
+        rc, out = check_live(cfg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("RESULT PASS", out)
+        for n in needles:
+            self.assertIn(n, out)
+        return out
+
+    def assertLiveFail(self, cfg, *needles):
+        rc, out = check_live(cfg)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("RESULT FAIL", out)
+        for n in needles:
+            self.assertIn(n, out)
+        return out
+
+    def test_fully_hardened_lab_passes(self):
+        out = self.assertLivePass(live_lab())
+        self.assertIn("live-payload victim hardened", out)
+        self.assertIn("live-payload generator hardened", out)
+
+    def test_capture_sidecar_is_exempt(self):
+        """The capture service shares the victim namespace and need not carry the checklist."""
+        self.assertLivePass(live_lab())  # capture is unhardened but exempt
+
+    def test_default_lab_is_rejected_under_live_payload(self):
+        """The ordinary BASE model (no hardening) must not run a live payload."""
+        self.assertLiveFail(BASE, "is not read_only", "does not cap_drop ALL", "sets no pids_limit")
+
+    def test_each_missing_control_fails(self):
+        cases = {
+            "read_only": ("is not read_only", {"read_only": False}),
+            "cap_drop": ("does not cap_drop ALL", {"cap_drop": []}),
+            "no-new-privileges": ("does not set no-new-privileges", {"security_opt": []}),
+            "pids_limit": ("sets no pids_limit", {"pids_limit": 0}),
+            "mem_limit": ("sets no mem_limit", {"mem_limit": ""}),
+            "cpus": ("sets no cpus bound", {"cpus": ""}),
+        }
+        for label, (needle, override) in cases.items():
+            with self.subTest(control=label):
+                self.assertLiveFail(live_lab(victim={**HARD, "image": "v", **override}), needle)
+
+    def test_seccomp_unconfined_is_rejected(self):
+        self.assertLiveFail(live_lab(victim={**HARD, "image": "v",
+                                             "security_opt": ["no-new-privileges:true", "seccomp=unconfined"]}),
+                            "runs seccomp=unconfined")
+
+    def test_cap_add_is_rejected(self):
+        self.assertLiveFail(live_lab(victim={**HARD, "image": "v", "cap_add": ["NET_RAW"]}),
+                            "must not have")
+
+    def test_other_security_opts_are_rejected_under_live_payload(self):
+        """Only no-new-privileges is allowed: apparmor/systempaths/label/custom seccomp all fail."""
+        for opt in ("apparmor=unconfined", "apparmor:unconfined", "systempaths=unconfined",
+                    "label=disable", "label:type:spc_t", "seccomp=/abs/lab/profile.json"):
+            with self.subTest(opt=opt):
+                self.assertLiveFail(live_lab(victim={**HARD, "image": "v",
+                                                     "security_opt": ["no-new-privileges:true", opt]}),
+                                    "outside the live-payload allowlist", "is not allowed")
+
+    def test_service_sharing_a_namespace_is_not_exempt(self):
+        """Only the runner's capture sidecar is exempt: another network_mode service:<x> container
+        running the payload unhardened must fail."""
+        cfg = live_lab()
+        cfg["services"]["stager"] = {"image": "python:3.12-slim", "network_mode": "service:victim",
+                                     "command": ["python3", "/lab/payload/stager.py"]}
+        self.assertLiveFail(cfg, "live-payload stager", "is not read_only")
+
+    def test_capture_impostor_is_not_exempt(self):
+        """A service named capture that is not tcpdump in the tools image must carry the checklist."""
+        for override in ({"image": "python:3.12-slim"},
+                         {"command": ["python3", "/lab/payload/stager.py"]},
+                         {"volumes": [{"type": "bind", "source": "/abs/lab/payload", "target": "/p"}]}):
+            with self.subTest(override=override):
+                cfg = live_lab()
+                cfg["services"]["capture"].update(override)
+                self.assertLiveFail(cfg, "live-payload capture", "is not read_only")
+
+    def test_hardening_keys_allowed_without_live_payload(self):
+        """The hardening keys are allowed in the normal policy too (no --live-payload)."""
+        rc, out = check(live_lab(capture=False))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("RESULT PASS", out)
+
+
+class SecurityOpt(unittest.TestCase):
+    """security_opt is checked for every lab, not only under --live-payload (review R1)."""
+
+    def test_no_new_privileges_is_allowed(self):
+        cfg = copy.deepcopy(BASE)
+        cfg["services"]["victim"]["security_opt"] = ["no-new-privileges:true"]
+        rc, out = check(cfg)
+        self.assertEqual(rc, 0, out)
+
+    def test_weakening_opts_are_rejected_in_an_ordinary_lab(self):
+        for opt in ("seccomp=unconfined", "seccomp:unconfined", "apparmor=unconfined",
+                    "systempaths=unconfined", "label=disable", "label=type:spc_t",
+                    "seccomp=/abs/lab/profile.json", "apparmor=custom-profile",
+                    "no-new-privileges=false"):
+            with self.subTest(opt=opt):
+                cfg = copy.deepcopy(BASE)
+                cfg["services"]["victim"]["security_opt"] = [opt]
+                rc, out = check(cfg)
+                self.assertEqual(rc, 2, out)
+                self.assertIn("security_opt", out)
+                self.assertIn("is not allowed", out)
+
+
 if __name__ == "__main__":
     unittest.main()

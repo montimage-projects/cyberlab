@@ -16,9 +16,14 @@
 #   new <dir> --from <template>   copy a template into a lab directory (keeps an existing
 #                                 mission.md and expect.json; refuses an existing lab)
 #   check <lab>                   isolation policy check of the lab's resolved compose file
-#   run <lab> <mode>              policy check, up, runtime isolation check, wait for the
+#   run <lab> <mode> [--live-payload]
+#                                 policy check, up, runtime isolation check, wait for the
 #                                 generator, capture, verified teardown, then verify
-#                                 out/<mode>.pcap against expect.json
+#                                 out/<mode>.pcap against expect.json. --live-payload runs a lab
+#                                 that executes a WORKING payload under the hardening checklist
+#                                 (references/safety.md, "Live-payload mode"): opt-in only (the lab
+#                                 must hold a LIVE-PAYLOAD file), isolation pre-checked, captures
+#                                 kept on the host with hashes in out/REMOTE-ONLY.txt
 #   craft <lab> <trace.pcap> -- <craft_pcap.py args>
 #   craft <lab> <trace.pcap> --script <file.py> [-- args]
 #                                 write a synthetic trace with no network at all, then verify it
@@ -108,6 +113,8 @@ cmd_doctor() {
   fi
   local rt; rt="$(docker info -f '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>/dev/null)"
   case "$rt" in *runsc*|*kata*) echo "NOTE runtime  hardened runtime available ($rt)";; *) echo "NOTE runtime  default runc only: isolation is Docker-level (references/safety.md)";; esac
+  local sec; sec="$(docker info -f '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null)"
+  case "$sec" in *seccomp*) echo "NOTE live-pay seccomp available: live-payload mode (run <lab> <mode> --live-payload) can be enforced (references/safety.md)";; *) echo "NOTE live-pay no seccomp reported: live-payload mode would be refused (references/safety.md)";; esac
 }
 
 cmd_build() {
@@ -256,15 +263,55 @@ verify_traces() { # <lab> <trace>...
   tools -v "$lab:/lab" -- python3 /cyberlab/verify.py --lab /lab ${a[@]+"${a[@]}"}
 }
 
+live_payload_preflight() { # fail the run unless the engine can enforce the live-payload isolation
+  local bad=0 sec rt
+  sec="$(docker info -f '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null)"
+  case "$sec" in *seccomp*) echo "PASS live-payload seccomp supported by the engine";; *) echo "FAIL live-payload the engine reports no seccomp support (docker info SecurityOptions)"; bad=1;; esac
+  rt="$(docker info -f '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>/dev/null)"
+  case "$rt" in *runsc*|*kata*) echo "PASS live-payload hardened runtime available ($rt)";; *) echo "NOTE live-payload default runc only: Docker is not a VM boundary; run on a disposable host (references/safety.md)";; esac
+  [ "$bad" = 0 ] || die "the host cannot enforce live-payload isolation (FAIL above); the lab was not started." 2
+}
+
+live_payload_remote_only() { # <lab>: hash every capture into out/REMOTE-ONLY.txt; payload bytes stay on the host
+  tools -v "$1:/lab" -- python3 -c '
+import datetime, glob, hashlib, os
+out = "/lab/out"
+hdr = ["REMOTE-ONLY: live-payload captures. These pcaps may carry working payload bytes.",
+       "Keep them on the lab host. Copy out only this file (the hashes) and the trace documents.",
+       "Generated " + datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), ""]
+rows = []
+for p in sorted(glob.glob(os.path.join(out, "*.pcap"))):
+    with open(p, "rb") as f:
+        rows.append(hashlib.sha256(f.read()).hexdigest() + "  " + os.path.basename(p))
+with open(os.path.join(out, "REMOTE-ONLY.txt"), "w") as f:
+    f.write("\n".join(hdr + rows) + "\n")
+print("PASS remote-only out/REMOTE-ONLY.txt lists " + str(len(rows)) + " capture hash(es)")
+' || echo "NOTE live-payload could not write out/REMOTE-ONLY.txt (above)"
+}
+
 cmd_run() {
-  [ $# -eq 2 ] || die "usage: cyberlab run <lab> <mode>   (example: cyberlab run labs/ftp attack -> out/attack.pcap)"
+  local live=0 pos=()
+  while [ $# -gt 0 ]; do case "$1" in --live-payload) live=1; shift;; --) shift;; *) pos+=("$1"); shift;; esac; done
+  set -- ${pos[@]+"${pos[@]}"}
+  [ $# -eq 2 ] || die "usage: cyberlab run <lab> <mode> [--live-payload]   (example: cyberlab run labs/ftp attack -> out/attack.pcap)"
   local lab="$1" mode="$2"
   case "$mode" in *[!a-z0-9_-]*|"") die "mode '$mode' must use lowercase letters, digits, - or _ (it names out/<mode>.pcap).";; esac
-  need_lab "$lab"; need_docker; need_tools
+  need_lab "$lab"
+  # Live-payload opt-in: a per-mission sentinel file AND the per-run flag are both required. The
+  # default never runs a working payload (references/safety.md, "Live-payload mode").
+  if [ -f "$lab/LIVE-PAYLOAD" ] && [ "$live" = 0 ]; then
+    die "$lab is a live-payload lab (it holds a LIVE-PAYLOAD opt-in file). Re-run with --live-payload to run its working payload; the default mode never does (references/safety.md, \"Live-payload mode\")." 2
+  fi
+  if [ "$live" = 1 ] && [ ! -f "$lab/LIVE-PAYLOAD" ]; then
+    die "--live-payload refused: $lab has not opted in. Review references/safety.md (\"Live-payload mode\"), harden the lab, then create the file $lab/LIVE-PAYLOAD to record the opt-in." 2
+  fi
+  need_docker; need_tools
   lab="$(abspath "$lab")"
+  [ "$live" = 1 ] && live_payload_preflight
   require_expectation "$lab" "$mode.pcap"
   export MODE="$mode" PCAP="$mode"
-  policy "$lab" --runner || die "the lab breaks the isolation policy (FAIL lines above); it was not started." 2
+  local runner_opts="--runner"; [ "$live" = 1 ] && runner_opts="--runner --live-payload"
+  policy "$lab" $runner_opts || die "the lab breaks the isolation policy (FAIL lines above); it was not started." 2
   local proj; proj="$(project_of "$lab")"
   case "$proj" in cyberlab-*) ;; *) die "cannot read the lab's project name (got '$proj')." 2;; esac
   mkdir -p "$lab/out" && rm -f "$lab/out/$mode.pcap" "$lab/out/$mode.pcap.rejected" "$lab/out/$mode.provenance.json" "$lab/out/$mode.md"
@@ -313,11 +360,15 @@ cmd_run() {
   [ -n "$dropped" ] || reject "no tcpdump summary in out/$mode.capture.log: cannot tell whether packets were lost."
   [ "$dropped" = 0 ] || reject "the capture dropped $dropped packet(s) (out/$mode.capture.log): the trace is incomplete. Raise tcpdump's buffer (-B 65536) or slow the generator, then run again."
   echo "PASS capture 0 packets dropped by kernel"
-  local pk_sha; pk_sha="$(write_provenance "$lab" "$mode.pcap" "lab capture" "$(basename "$lab") mode $mode" "cyberlab run <lab> $mode" \
+  local prov_extra=", \"project\": \"$proj\", \"generator_exit\": $rc, \"dropped\": 0, \"images\": $images, \"addresses\": ${addrs:-null}"
+  [ "$live" = 1 ] && prov_extra="$prov_extra, \"live_payload\": true"
+  local origin="lab capture"; [ "$live" = 1 ] && origin="live-payload lab capture"
+  local pk_sha; pk_sha="$(write_provenance "$lab" "$mode.pcap" "$origin" "$(basename "$lab") mode $mode" "cyberlab run <lab> $mode$([ "$live" = 1 ] && printf ' --live-payload')" \
     "$compose_resolved" "{\"MODE\": $(jstr "$mode"), \"PCAP\": $(jstr "$mode"), \"CYBERLAB_TIMEOUT\": $(jstr "$TIMEOUT")}" \
-    ", \"project\": \"$proj\", \"generator_exit\": $rc, \"dropped\": 0, \"images\": $images, \"addresses\": ${addrs:-null}" $image_ids)" && [ -n "$pk_sha" ] ||
+    "$prov_extra" $image_ids)" && [ -n "$pk_sha" ] ||
     no_provenance "$lab" "$mode.pcap"
   echo "NOTE trace   out/$mode.pcap: ${pk_sha%% *} frames, provenance out/$mode.provenance.json"
+  [ "$live" = 1 ] && live_payload_remote_only "$lab"
   local vrc=0; verify_traces "$lab" "$mode.pcap" || vrc=$?
   write_docs "$lab" "$mode.pcap"
   return "$vrc"

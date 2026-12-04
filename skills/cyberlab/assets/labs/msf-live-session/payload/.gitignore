@@ -1,0 +1,4 @@
+# The generated payload is a weapon and stays on the lab host. Never commit it.
+*
+!.gitignore
+!README.md
