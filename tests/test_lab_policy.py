@@ -205,20 +205,40 @@ class LivePayload(unittest.TestCase):
 
     def test_default_lab_is_rejected_under_live_payload(self):
         """The ordinary BASE model (no hardening) must not run a live payload."""
-        self.assertLiveFail(BASE, "is not read_only", "does not cap_drop ALL", "sets no pids_limit")
+        self.assertLiveFail(BASE, "is not read_only", "does not cap_drop ALL", "sets no positive pids_limit")
 
     def test_each_missing_control_fails(self):
         cases = {
             "read_only": ("is not read_only", {"read_only": False}),
             "cap_drop": ("does not cap_drop ALL", {"cap_drop": []}),
             "no-new-privileges": ("does not set no-new-privileges", {"security_opt": []}),
-            "pids_limit": ("sets no pids_limit", {"pids_limit": 0}),
-            "mem_limit": ("sets no mem_limit", {"mem_limit": ""}),
-            "cpus": ("sets no cpus bound", {"cpus": ""}),
+            "pids_limit": ("sets no positive pids_limit", {"pids_limit": 0}),
+            "mem_limit": ("sets no positive mem_limit", {"mem_limit": ""}),
+            "cpus": ("sets no positive cpus bound", {"cpus": ""}),
         }
         for label, (needle, override) in cases.items():
             with self.subTest(control=label):
                 self.assertLiveFail(live_lab(victim={**HARD, "image": "v", **override}), needle)
+
+    def test_unlimited_and_negative_limits_are_rejected(self):
+        """Docker reads pids_limit: -1 (and 0) as unlimited, and bool(-1) is True, so the old
+        'if not svc.get(...)' accepted them. mem_limit/cpus had the same weakness (review)."""
+        cases = {
+            "pids_limit": ("sets no positive pids_limit", [-1, 0, "5", 1.5, True]),
+            "mem_limit": ("sets no positive mem_limit", [-1, 0, "0", "-1", "nonsense", "0m"]),
+            "cpus": ("sets no positive cpus bound", [-1, 0, "0", "-1", "-0.5", "x"]),
+        }
+        for key, (needle, bad_values) in cases.items():
+            for bad in bad_values:
+                with self.subTest(control=key, value=bad):
+                    self.assertLiveFail(live_lab(victim={**HARD, "image": "v", key: bad}), needle)
+
+    def test_valid_limit_shapes_pass(self):
+        """A positive int pids_limit, a sized mem_limit and a fractional cpus all pass."""
+        for override in ({"pids_limit": 512}, {"mem_limit": 1073741824}, {"mem_limit": "256m"},
+                         {"cpus": "1.5"}, {"cpus": 0.5}):
+            with self.subTest(override=override):
+                self.assertLivePass(live_lab(victim={**HARD, "image": "v", **override}))
 
     def test_seccomp_unconfined_is_rejected(self):
         self.assertLiveFail(live_lab(victim={**HARD, "image": "v",

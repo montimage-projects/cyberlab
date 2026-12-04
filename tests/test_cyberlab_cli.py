@@ -405,6 +405,35 @@ class CyberlabCli(unittest.TestCase):
             self.assertIn("nuke [--images]", out)
         self.each_bash(check)
 
+    def test_check_runs_live_payload_checklist_on_opted_in_lab(self):
+        """A lab that holds a LIVE-PAYLOAD file is checked against the hardening checklist too:
+        cyberlab check invokes lab_policy.py with --live-payload (review: it never did, yet
+        safety.md/CHANGELOG said it does)."""
+        def check(bash):
+            self.fixture("F0")
+            sentinel = os.path.join(self.labA, "LIVE-PAYLOAD")
+            open(sentinel, "w").close()
+            try:
+                self.cli(bash, ["check", self.labA])
+                log = _lines(os.path.join(self.state, "log"))
+            finally:
+                os.remove(sentinel)
+            policy = [l for l in log if "lab_policy.py" in l]
+            self.assertTrue(policy, "check never invoked lab_policy.py")
+            self.assertTrue(all("--live-payload" in l for l in policy), policy)
+        self.each_bash(check)
+
+    def test_check_omits_live_payload_for_an_ordinary_lab(self):
+        """A lab with no LIVE-PAYLOAD file is checked with --runner only, never --live-payload."""
+        def check(bash):
+            self.fixture("F0")
+            self.cli(bash, ["check", self.labA])
+            log = _lines(os.path.join(self.state, "log"))
+            policy = [l for l in log if "lab_policy.py" in l]
+            self.assertTrue(policy, "check never invoked lab_policy.py")
+            self.assertFalse(any("--live-payload" in l for l in policy), policy)
+        self.each_bash(check)
+
 
 if __name__ == "__main__":
     unittest.main()

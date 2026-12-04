@@ -6,6 +6,7 @@ exercised here. These cases pin the lab's shape: the opt-in markers, the hardene
 its resolved compose model passes the isolation policy under --runner --live-payload."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,8 @@ MODEL = {
                       "command": ["msfconsole", "-q", "-n", "-r", "/lab/operator.rc"],
                       "volumes": [{"type": "bind", "source": "/abs/lab/operator.rc",
                                    "target": "/lab/operator.rc", "read_only": True},
+                                  {"type": "bind", "source": "/abs/lab/operator_session.rc",
+                                   "target": "/lab/operator_session.rc", "read_only": True},
                                   {"type": "bind", "source": "/abs/lab/payload",
                                    "target": "/lab/payload"}]},
         "victim": {"image": "python:3.12-slim", "networks": {"lab": None},
@@ -70,8 +73,12 @@ class MsfLiveSession(unittest.TestCase):
         self.assertIn("live-payload generator hardened", out)
         self.assertIn("live-payload victim hardened", out)
 
-    def test_opt_in_sentinel_present(self):
-        self.assertTrue(os.path.isfile(os.path.join(LAB, "LIVE-PAYLOAD")))
+    def test_template_ships_an_example_not_an_opt_in(self):
+        # The template must NOT self-opt-in: it ships LIVE-PAYLOAD.example, and an operator creates
+        # LIVE-PAYLOAD only after the safety review (review: 'cyberlab new' self-opts-in otherwise).
+        self.assertTrue(os.path.isfile(os.path.join(LAB, "LIVE-PAYLOAD.example")))
+        self.assertFalse(os.path.isfile(os.path.join(LAB, "LIVE-PAYLOAD")),
+                         "the template must not ship a LIVE-PAYLOAD opt-in file")
 
     def test_generated_payload_is_gitignored(self):
         ignore = self._read(os.path.join("payload", ".gitignore"))
@@ -88,12 +95,69 @@ class MsfLiveSession(unittest.TestCase):
         self.assertIn("internal: true", compose)
         self.assertIn("inhibit_ipv4", compose)
 
+    def test_compose_matches_model(self):
+        """MODEL stands in for 'docker compose config --format json' so the policy tests can run
+        without Docker. Keep it faithful to docker-compose.yml, or those tests check a stale shape
+        (review: MODEL dropped the operator_session.rc bind and there was no sync test)."""
+        compose = self._read("docker-compose.yml")
+
+        # (a) every bind-mount target (and its read-only flag) must match between the two.
+        def binds(text):
+            return {(m.group(1), bool(m.group(2)))
+                    for m in re.finditer(r'"\s*\./[^":]+:(/[^":]+?)(:ro)?"', text)}
+
+        model_binds = {(v["target"], bool(v.get("read_only")))
+                       for svc in MODEL["services"].values() for v in svc.get("volumes", [])}
+        self.assertEqual(binds(compose), model_binds,
+                         "docker-compose.yml bind mounts and MODEL volumes have drifted")
+
+        # (b) the hardening scalars of each payload service must match.
+        def service_block(name):
+            lines, keep, out = compose.splitlines(), False, []
+            for ln in lines:
+                if re.match(r"^  (\w+):", ln):
+                    keep = ln.strip().startswith(name + ":")
+                    if keep:
+                        continue
+                if keep and (ln.startswith("    ") or not ln.strip()):
+                    out.append(ln)
+                elif keep:
+                    break
+            return "\n".join(out)
+
+        for name in ("generator", "victim"):
+            blk = service_block(name)
+            svc = MODEL["services"][name]
+            for key in ("pids_limit", "mem_limit", "cpus"):
+                m = re.search(key + r':\s*"?([^"\s#]+)"?', blk)
+                self.assertIsNotNone(m, f"{name} has no {key} in docker-compose.yml")
+                self.assertEqual(m.group(1), str(svc[key]).strip('"'),
+                                 f"{name}.{key} drifted between compose and MODEL")
+
     def test_operator_scripts_drive_a_fixed_sequence(self):
         self.assertIn("multi/handler", self._read("operator.rc"))
         self.assertIn("reverse_tcp", self._read("operator.rc"))
         session = self._read("operator_session.rc")
-        for cmd in ("sysinfo", "getuid", "shell", "download", "exit"):
+        for cmd in ("sysinfo", "getuid", "download"):
             self.assertIn(cmd, session)
+        # The shell commands run non-interactively (execute -f /bin/sh ...), not a bare interactive
+        # 'shell' whose output never reaches the console (review: whoami/id went to the Meterpreter
+        # console, not the shell).
+        for cmd in ("whoami", "id"):
+            self.assertIn(cmd, session)
+
+    def test_download_runs_before_the_session_is_closed(self):
+        # Review: the first 'exit' closed the session before 'download' ran. The download must come
+        # before any exit, and there must be exactly one (final) exit.
+        cmds = [ln.strip() for ln in self._read("operator_session.rc").splitlines()
+                if ln.strip() and not ln.lstrip().startswith("#")]
+        download_idx = next(i for i, c in enumerate(cmds) if c.startswith("download "))
+        exit_idxs = [i for i, c in enumerate(cmds) if c == "exit" or c.startswith("exit ")]
+        self.assertEqual(len(exit_idxs), 1, f"expected a single final exit, got {exit_idxs}: {cmds}")
+        self.assertLess(download_idx, exit_idxs[0],
+                        f"download must run before the session is closed: {cmds}")
+        # no bare interactive 'shell' command (it would need its own matching exit)
+        self.assertNotIn("shell", cmds, "a bare interactive 'shell' closes the channel ambiguously")
 
     def test_expect_json_targets_the_session_trace(self):
         expect = json.loads(self._read("expect.json"))

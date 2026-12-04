@@ -64,7 +64,8 @@ and a per-run flag — and it runs the payload only behind a hardening checklist
 
 ### Isolation checklist (enforced by `cyberlab run … --live-payload`)
 
-The policy (`cyberlab check --live-payload`, run before start) requires, on every service that runs
+The policy (run automatically by `cyberlab check` and by `cyberlab run --live-payload` on any lab
+that holds a `LIVE-PAYLOAD` opt-in file) requires, on every service that runs
 the payload (only the runner's capture sidecar — the service named `capture` that runs tcpdump in
 the tools image, shares a lab service's network namespace and mounts nothing — is exempt; any other
 `network_mode: service:<x>` container must comply):
@@ -75,8 +76,8 @@ the tools image, shares a lab service's network namespace and mounts nothing —
 - the engine's default **seccomp** profile (never `seccomp=unconfined`) — the syscall filter stays on;
   `no-new-privileges` is the only `security_opt` accepted (for every lab, live-payload or not): no
   `apparmor`/`seccomp`/`label` profiles, no `*=unconfined`, no `label=disable`, no `systempaths`;
-- `pids_limit` — a fork bomb is bounded;
-- `mem_limit` and `cpus` — memory and CPU are bounded;
+- `pids_limit` (a positive integer; `-1` or `0` mean unlimited and are rejected) — a fork bomb is bounded;
+- `mem_limit` and `cpus` (both positive; `-1`/`0` rejected) — memory and CPU are bounded;
 
 plus the base policy (internal `inhibit_ipv4` networks, no ports, no privileged/host namespaces, no
 engine socket, bind mounts inside the lab). Before the run, `cyberlab run … --live-payload` also
@@ -87,7 +88,9 @@ same seccomp readiness.
 ### Opt-in, both gates required
 
 - **Per mission:** the lab directory holds a `LIVE-PAYLOAD` file (created by the operator after
-  reviewing this section). Its presence records the opt-in in the lab.
+  reviewing this section — e.g. by copying the reference lab's `LIVE-PAYLOAD.example`). Its presence
+  records the opt-in in the lab. `cyberlab new` never copies an opt-in: a template's `LIVE-PAYLOAD`
+  is demoted to `LIVE-PAYLOAD.example` in the new lab, so a fresh lab never opts itself in.
 - **Per run:** `cyberlab run <lab> <mode> --live-payload`.
 
 Both are required: `--live-payload` without the file is refused, and a lab that holds the file is
