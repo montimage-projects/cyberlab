@@ -1,0 +1,145 @@
+# summary: NAT/firewall gateway: 2 attackers and 3 benign users on an outside network reach an nginx victim only through a router doing DNAT and SNAT; capture on the inside
+# Run: cyberlab run <lab> <mode> for each mode: attack, benign, attack-one-to-one, attack-scan
+# Two internal networks: outside 198.51.100.192/27 (router .193, attacker-a .194, attacker-b .195,
+# user-1..user-3 .196-.198, generator .199) and inside 198.51.100.64/27 (router .65, victim .66, the
+# INSIDE_HOSTS scan targets .67 upward as addresses on the victim, the one-to-one SNAT pool .87 upward).
+# Only the router joins both. Docker drops a frame whose destination is outside its bridge's subnet, so
+# outside sources reach the inside only through the router's DNAT (port-forward .193:80 -> victim:80, and
+# scan alias .201+k -> inside host .67+k), and SNAT always rewrites their source: MASQUERADE to .65 in
+# attack, benign and attack-scan, one inside address per source (.87-.91) in attack-one-to-one.
+# The router needs net.ipv4.ip_forward=1, which containers inherit from Docker's host: it checks it and
+# fails closed. Knobs: INSIDE_HOSTS (scan targets, 1-20), ATTEMPTS (per attacker), PACE. expect.json
+# is pinned to the defaults: changing a knob means updating it (mechanism.md lists which values).
+# Addresses and expect.json filters assume these subnets: run one nat-gateway lab at a time.
+name: cyberlab-nat-gateway
+networks:
+  outside:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 198.51.100.192/27 } ] }   # RFC 5737 TEST-NET stand-in range
+  inside:
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 198.51.100.64/27 } ] }    # RFC 5737 TEST-NET stand-in range
+volumes:
+  coord: {}   # done/failure markers from the sources to the gating generator
+services:
+  # router: the NAT gateway, the only service on both networks; router.sh installs the rules for MODE
+  router:
+    build: ./router-image
+    init: true
+    cap_add: [NET_ADMIN]
+    networks:
+      outside: { ipv4_address: 198.51.100.193 }
+      inside: { ipv4_address: 198.51.100.65 }
+    environment: &nat
+      NAT_ROLE: gateway
+      MODE: "${MODE:-attack}"
+      MODES: "attack benign attack-one-to-one attack-scan"
+      ONE_TO_ONE_MODES: "attack-one-to-one"
+      INSIDE_NET: "198.51.100.64/27"
+      OUTSIDE_NET: "198.51.100.192/27"
+      VICTIM: "198.51.100.66"
+      FORWARD_PORT: "80"
+      INSIDE_HOSTS: "${INSIDE_HOSTS:-20}"
+      INSIDE_HOST_FIRST: "198.51.100.67"
+      SCAN_ALIAS_FIRST: "198.51.100.201"
+      SNAT_POOL_FIRST: "198.51.100.87"
+      SOURCES: "198.51.100.194 198.51.100.195 198.51.100.196 198.51.100.197 198.51.100.198"
+    volumes: ["./router.sh:/lab/router.sh:ro"]
+    command: sh /lab/router.sh gateway
+    healthcheck: { test: ["CMD", "test", "-f", "/tmp/nat-ready"], interval: 1s, retries: 30 }
+  victim:
+    image: nginx:1.27-alpine
+    networks: { inside: { ipv4_address: 198.51.100.66 } }
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./htpasswd:/etc/nginx/htpasswd:ro
+  # inside-hosts: adds the INSIDE_HOSTS scan-target addresses to the victim's interface, then waits
+  inside-hosts:
+    build: ./router-image
+    init: true
+    network_mode: "service:victim"
+    cap_add: [NET_ADMIN]
+    depends_on:
+      victim: { condition: service_started }
+    environment: *nat
+    volumes: ["./router.sh:/lab/router.sh:ro"]
+    command: sh /lab/router.sh hosts
+    healthcheck: { test: ["CMD", "test", "-f", "/tmp/hosts-ready"], interval: 1s, retries: 30 }
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-attack}.pcap tcp or icmp
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-attack}.pcap"], interval: 1s, retries: 30 }
+  # generator: the gating coordinator - sends nothing, waits for every source's done-file
+  generator:
+    image: python:3.12-slim
+    networks: { outside: { ipv4_address: 198.51.100.199 } }
+    depends_on: &ready
+      router: { condition: service_healthy }
+      inside-hosts: { condition: service_healthy }
+      capture: { condition: service_healthy }
+    volumes:
+      - ./nat_traffic.py:/lab/nat_traffic.py:ro
+      - coord:/coord
+    command: python /lab/nat_traffic.py coordinate ${MODE:-attack} attacker-a attacker-b user-1 user-2 user-3
+  attacker-a:
+    image: python:3.12-slim
+    networks: { outside: { ipv4_address: 198.51.100.194 } }
+    depends_on: *ready
+    environment: &attacker
+      TARGET: "198.51.100.193"
+      ATTEMPTS: "${ATTEMPTS:-30}"
+      PACE: "${PACE:-0.2}"
+      INSIDE_HOSTS: "${INSIDE_HOSTS:-20}"
+      SCAN_ALIAS_FIRST: "198.51.100.201"
+      SCAN_PORTS: "22,80,443,445,3389"
+      SEND_MODES: "attack attack-one-to-one attack-scan"
+    volumes:
+      - ./nat_traffic.py:/lab/nat_traffic.py:ro
+      - coord:/coord
+    command: python /lab/nat_traffic.py source attacker ${MODE:-attack} attacker-a
+  attacker-b:
+    image: python:3.12-slim
+    networks: { outside: { ipv4_address: 198.51.100.195 } }
+    depends_on: *ready
+    environment:
+      <<: *attacker
+      SEND_MODES: "attack attack-one-to-one"
+    volumes:
+      - ./nat_traffic.py:/lab/nat_traffic.py:ro
+      - coord:/coord
+    command: python /lab/nat_traffic.py source attacker ${MODE:-attack} attacker-b
+  user-1:
+    image: python:3.12-slim
+    networks: { outside: { ipv4_address: 198.51.100.196 } }
+    depends_on: *ready
+    environment: &user
+      TARGET: "198.51.100.193"
+      USER_REQUESTS: "${USER_REQUESTS:-5}"
+      SEND_MODES: "attack benign attack-one-to-one"
+    volumes:
+      - ./nat_traffic.py:/lab/nat_traffic.py:ro
+      - coord:/coord
+    command: python /lab/nat_traffic.py source user ${MODE:-attack} user-1
+  user-2:
+    image: python:3.12-slim
+    networks: { outside: { ipv4_address: 198.51.100.197 } }
+    depends_on: *ready
+    environment: *user
+    volumes:
+      - ./nat_traffic.py:/lab/nat_traffic.py:ro
+      - coord:/coord
+    command: python /lab/nat_traffic.py source user ${MODE:-attack} user-2
+  user-3:
+    image: python:3.12-slim
+    networks: { outside: { ipv4_address: 198.51.100.198 } }
+    depends_on: *ready
+    environment: *user
+    volumes:
+      - ./nat_traffic.py:/lab/nat_traffic.py:ro
+      - coord:/coord
+    command: python /lab/nat_traffic.py source user ${MODE:-attack} user-3
