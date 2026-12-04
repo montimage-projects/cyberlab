@@ -3,7 +3,7 @@ name: cyberlab
 description: "Set up a minimal isolated lab per mission (one task) and return verified traces: attack/benign pcaps, protocol captures, synthetic pcaps; reuse it for more traces of that task. Don't use for writing rules, live pentests, or analyzing pcaps."
 license: Apache-2.0
 metadata:
-  version: 1.6.0
+  version: 1.7.0
   author: "Luong NGUYEN <luongnv89@users.noreply.github.com>"
 ---
 
@@ -115,6 +115,7 @@ Done when every trace this request adds ends with `RESULT PASS` and has its `out
    - A mode on the `Tool modes:` line has no trace: produce one, or report it under Uncertainty with why it was not traced.
    - A `Standards:` entry no longer fits what the trace shows (the variant that was captured is another one): correct the line and `mechanism.md`'s references, and say so.
    Then run `$S/cyberlab doc <lab>`. It must print no `WARN doc` line for a trace of this request, except `lab inputs changed`, which is reported, not fixed.
+   **Capture profiles.** When the consumer is a detection-rule skill, or the caller asks for traces as a dataset captured them, read `references/capture-profiles.md` and run `$S/cyberlab profile <lab> --set rule-test` (checksum-bad and pcapng), plus any profile the caller names (`snaplen-200`, `ts-ns`, a `+` combination). It must end with `RESULT PASS capture profiles`; the profiled traces go in `out/profiles/<profile>/`, each with its `.profile.json`, and the originals are untouched.
 4. Copy the traces to the caller's destination only if the brief names one, each with its `<trace>.md` and `<trace>.provenance.json`. Someone reproducing a trace also needs the lab directory (the document lists its files and their sha256).
 5. Print the hand-off report (below), taking each trace's origin, frames and sha256 from `out/<trace>.provenance.json`. Run `$S/cyberlab status <lab>` first: when it lists `image` rows (the images built for this lab; continuing the mission later rebuilds them), the report's `Decision:` line names them (`Built images kept: <names>. Remove with cyberlab down <lab> --images`) and asks a person to reply yes to have them removed.
 6. Never run the Docker cleanup unasked. Only on the person's explicit yes to the report's offer, run `$S/cyberlab down <lab> --images`, then `status <lab>` again, and say which images were removed. On no, no reply, or a calling skill with no person to ask, the images stay, as the report already says. Never remove pulled images or the tools image, and never other labs' images (that is `nuke --images`, which needs its own confirmation).
@@ -130,6 +131,7 @@ Result: COMPLETE | PARTIAL | BLOCKED — <goal from the brief>
 Who: <trace>: <attacker or client> <address> (<service>) → <victim or server> <address> (<service>); other addresses — from each document's Who is who
 Standards: <each ID with its official name, from the brief's Standards: line> | none — <why>; method: <the Method: line's source>
 Traces: <path> (<frames> frames, sha256 <first 16>, origin: lab capture | crafted (synthetic), doc out/<name>.md) — one line per trace this request produced
+Profiles: <each profile run>: out/profiles/<profile>/ (<traces>); engine flags: references/capture-profiles.md → Per engine   (when run)
 Benign set: <benign-noise lab directory> — attached: <scenario traces passed as extra benign>; excluded, reported only: <scenario: the attack class that excludes it>   (attack missions only)
 Lab: <lab directory> (<named | default: invocation directory>); also holds <earlier trace names, each PASS/FAIL from verify> (continued lab only)
 Evidence: <each expectation with its count, from verify>; lab: policy, runtime, teardown and capture-drop checks PASS (crafted: "no network used")

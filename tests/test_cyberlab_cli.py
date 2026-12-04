@@ -119,6 +119,36 @@ class CyberlabCli(unittest.TestCase):
             with self.subTest(bash=bash):
                 check(bash)
 
+    def test_profile_usage_errors(self):
+        """profile checks its arguments before it needs Docker or the tools image."""
+        cases = [
+            ([], "usage: cyberlab profile"),
+            ([self.labA], "usage: cyberlab profile"),
+            ([self.labA, "--set"], "--set needs a set name"),
+            ([self.labA, "attack.pcap"], "name a profile or --set"),
+            ([self.labA, "pcapng", "../x.pcap"], "must be a trace name in out/"),
+            ([self.labA, "Bad;name"], "is not a profile name"),
+            ([self.labA, "--bogus"], "unknown option '--bogus'"),
+            ([self.labA, "pcapng"], "no " + self.labA + "/out"),
+        ]
+
+        def check(bash):
+            self.fixture("F0")
+            for args, err in cases:
+                with self.subTest(args=args):
+                    rc, out, stderr, log = self.cli(bash, ["profile"] + args)
+                    self.assertEqual(rc, 1)
+                    self.assertIn(err, stderr)
+                    self.assertFalse(any(l.startswith("run ") for l in log), "nothing ran in the tools image")
+        self.each_bash(check)
+
+    def test_help_lists_profile(self):
+        def check(bash):
+            rc, out, _, _ = self.cli(bash, ["--help"])
+            self.assertEqual(rc, 0)
+            self.assertIn("profile <lab> <profile>[+<profile>]... | --set rule-test [trace.pcap]...", out)
+        self.each_bash(check)
+
     def test_status_nothing(self):
         def check(bash):
             self.fixture("F0")

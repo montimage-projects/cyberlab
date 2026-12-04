@@ -645,7 +645,7 @@ class SkillContract(unittest.TestCase):
 
     def test_skill_attaches_the_default_set_and_reports_it(self):
         skill = read("SKILL.md", SKILL)
-        self.assertRegex(skill, r"(?m)^  version: 1\.6\.0$")
+        self.assertRegex(skill, r"(?m)^  version: 1\.([6-9]|[1-9][0-9])\.[0-9]+$")  # 1.6.0 added the set
         self.assertIn("**Default benign set.**", skill)
         self.assertIn("--from benign-noise", skill)
         self.assertTrue(any(l.startswith("Benign set:") for l in skill.splitlines()))
