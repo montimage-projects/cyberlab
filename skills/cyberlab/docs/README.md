@@ -107,7 +107,7 @@ With the skill installed, the request alone is enough, or the slash form in Clau
 | `scripts/craft_pcap.py` | synthetic traces: payloads behind real Ethernet/IP/TCP/UDP headers |
 | `scripts/trace_doc.py` | per-trace provenance and document (`out/<trace>.md`): who is who, standards (CVE, CWE, CAPEC, ATT&CK) with links, Mermaid diagrams, checks, reproduction |
 | `assets/tools/` | the tools image (tcpdump, tshark, Python) |
-| `assets/labs/` | 16 templates (`cyberlab templates` lists them), e.g. ftp-bruteforce, port-scan, ddos-multi-source, and `benign-noise`, the shared benign scenario library |
+| `assets/labs/` | 17 templates (`cyberlab templates` lists them), e.g. ftp-bruteforce, port-scan, ddos-multi-source, `nat-gateway` (a NAT/firewall topology), and `benign-noise`, the shared benign scenario library |
 | `references/` | mission brief and expectations, standards (CVE, CWE, CAPEC, ATT&CK) and the method, lab authoring, crafted traces, safety |
 
 ## Output

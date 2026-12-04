@@ -1,0 +1,202 @@
+{
+  "max_frames": 10000,
+  "traces": {
+    "attack.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.66",
+        "distinct": "ip.src",
+        "min": 1,
+        "max": 1,
+        "claim": "2 attackers and 3 benign users behind one NAT reach the victim from a single inside source address"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.dst==198.51.100.66",
+        "distinct": "ip.src",
+        "min": 1,
+        "max": 1,
+        "claim": "every TCP connection to the victim opens from that one address"
+      },
+      {
+        "filter": "http.request && ip.src==198.51.100.65 && ip.dst==198.51.100.66",
+        "min": 78,
+        "claim": "the gateway's inside address 198.51.100.65 carries all 78 requests: 2 x 30 brute-force logins and 3 x 6 user requests"
+      },
+      {
+        "filter": "http.response.code==401 && ip.src==198.51.100.66 && ip.dst==198.51.100.65",
+        "min": 60,
+        "claim": "the victim answers at least 60 failed basic-auth logins (2 attackers x ATTEMPTS 30) with 401, all to the gateway address"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.66 && ip.dst==198.51.100.65",
+        "min": 18,
+        "claim": "the benign users' 15 page views and 3 successful logins get 200 from the same address"
+      },
+      {
+        "filter": "http.request && ip.dst==198.51.100.66",
+        "distinct": "http.user_agent",
+        "min": 5,
+        "claim": "five clients (2 attackers, 3 users) are folded into the one address and can be told apart only by User-Agent"
+      },
+      {
+        "filter": "ip.src==198.51.100.192/27 || ip.dst==198.51.100.192/27",
+        "max": 0,
+        "claim": "no outside address (198.51.100.192/27) appears behind the gateway: every source is translated"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.64/27)",
+        "max": 0,
+        "claim": "every source address in the trace is an inside address (198.51.100.64/27)"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.66",
+        "distinct": "ip.src",
+        "min": 1,
+        "max": 1,
+        "claim": "the benign users behind the NAT reach the victim from a single inside source address"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.66 && ip.dst==198.51.100.65",
+        "min": 18,
+        "claim": "3 users x (5 page views + 1 successful login) get 200 through the gateway address"
+      },
+      {
+        "filter": "http.response.code==401",
+        "max": 0,
+        "claim": "no failed login: the users send the lab account's credentials pre-emptively"
+      },
+      {
+        "filter": "http.request && ip.dst==198.51.100.66",
+        "distinct": "http.user_agent",
+        "min": 3,
+        "max": 3,
+        "claim": "only the three benign users' User-Agents appear"
+      },
+      {
+        "filter": "ip.src==198.51.100.192/27 || ip.dst==198.51.100.192/27",
+        "max": 0,
+        "claim": "no outside address (198.51.100.192/27) appears behind the gateway: every source is translated"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.64/27)",
+        "max": 0,
+        "claim": "every source address in the trace is an inside address (198.51.100.64/27)"
+      }
+    ],
+    "attack-one-to-one.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.66",
+        "distinct": "ip.src",
+        "min": 5,
+        "max": 5,
+        "claim": "with one-to-one SNAT the same five clients keep five distinct inside source addresses"
+      },
+      {
+        "filter": "http.request && !(ip.src >= 198.51.100.87 && ip.src <= 198.51.100.91)",
+        "max": 0,
+        "claim": "every request comes from the SNAT pool 198.51.100.87-.91, none from an outside address or the gateway's own"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.65",
+        "max": 0,
+        "claim": "the gateway's own inside address 198.51.100.65 opens no connection in this mode"
+      },
+      {
+        "filter": "http.response.code==401",
+        "per": "ip.dst",
+        "min": 30,
+        "claim": "each attacker's translated address receives at least ATTEMPTS (30) 401 responses"
+      },
+      {
+        "filter": "http.response.code==401",
+        "distinct": "ip.dst",
+        "min": 2,
+        "max": 2,
+        "claim": "exactly two translated addresses (the two attackers) receive 401 responses"
+      },
+      {
+        "filter": "http.request && ip.src==198.51.100.87",
+        "min": 30,
+        "claim": "attacker-a, translated to 198.51.100.87, sends its 30 logins"
+      },
+      {
+        "filter": "http.request && ip.src==198.51.100.88",
+        "min": 30,
+        "claim": "attacker-b, translated to 198.51.100.88, sends its 30 logins"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.66",
+        "distinct": "ip.dst",
+        "min": 3,
+        "max": 3,
+        "claim": "the three users' translated addresses (198.51.100.89-.91) get 200 responses"
+      },
+      {
+        "filter": "ip.src==198.51.100.192/27 || ip.dst==198.51.100.192/27",
+        "max": 0,
+        "claim": "no outside address (198.51.100.192/27) appears behind the gateway: every source is translated"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.64/27)",
+        "max": 0,
+        "claim": "every source address in the trace is an inside address (198.51.100.64/27)"
+      }
+    ],
+    "attack-scan.pcap": [
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.65",
+        "distinct": "ip.dst",
+        "min": 20,
+        "max": 20,
+        "claim": "the scan reaches INSIDE_HOSTS (20) inside hosts, every probe from the gateway address"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.65",
+        "distinct": "tcp.dstport",
+        "min": 5,
+        "max": 5,
+        "claim": "each host is probed on the 5 scan ports 22, 80, 443, 445 and 3389"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && ip.src==198.51.100.65",
+        "min": 100,
+        "claim": "20 hosts x 5 ports = 100 connection attempts"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0",
+        "distinct": "ip.src",
+        "min": 1,
+        "max": 1,
+        "claim": "a scan from outside the NAT shows a single inside source address"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==0 && !(ip.dst >= 198.51.100.67 && ip.dst <= 198.51.100.86)",
+        "max": 0,
+        "claim": "the probes go only to the inside hosts 198.51.100.67-.86"
+      },
+      {
+        "filter": "tcp.flags.syn==1 && tcp.flags.ack==1 && tcp.srcport==80 && ip.dst==198.51.100.65",
+        "distinct": "ip.src",
+        "min": 20,
+        "claim": "port 80 answers SYN/ACK on every inside host"
+      },
+      {
+        "filter": "tcp.flags.reset==1 && tcp.flags.ack==1 && tcp.srcport!=80 && ip.dst==198.51.100.65",
+        "distinct": "ip.src",
+        "min": 20,
+        "claim": "the closed ports of every inside host answer RST/ACK"
+      },
+      {
+        "filter": "ip.src==198.51.100.192/27 || ip.dst==198.51.100.192/27",
+        "max": 0,
+        "claim": "no outside address (198.51.100.192/27) appears behind the gateway: every source is translated"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.64/27)",
+        "max": 0,
+        "claim": "every source address in the trace is an inside address (198.51.100.64/27)"
+      }
+    ]
+  }
+}
