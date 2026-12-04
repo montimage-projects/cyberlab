@@ -2,7 +2,7 @@
 
 Read this in Step 4 when the generator is a lab. Start from the closest template (`cyberlab templates`), change only what the mission needs, then run `cyberlab check <lab>` until it prints `RESULT PASS`.
 
-Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Version-pinned images](#version-pinned-tool-images-era-matched-traces) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [NAT and firewall topologies](#nat-and-firewall-topologies) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
+Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Version-pinned images](#version-pinned-tool-images-era-matched-traces) · [Windows-only tool images (Wine/Mono)](#windows-only-tool-images-winemono--reference-pattern) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [NAT and firewall topologies](#nat-and-firewall-topologies) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
 
 ## The contract
 
@@ -39,6 +39,8 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | `thc-ssl-dos` | attack, benign | real THC-SSL-DOS 1.4 binary built from a pinned source archive; TLS-renegotiation flood against an `openssl s_server` pool pinned to TLS 1.2 |
 | `mirai-telnet` | scan, bruteforce, benign | clean-room Python reimplementation of Mirai's documented scanner + telnet brute-force wire behaviour (no bot/C2); BusyBox telnetd victim on a pinned Alpine digest |
 | `ddos-multi-source` | attack, benign | 10 pinned attacker sources flood one nginx victim at a per-source rate with jitter; one gating generator waits for every source |
+| `loic` | tcp, udp, http, benign | clean-room Python reimplementation of LOIC's documented TCP/UDP/HTTP flood wire behaviour (**not** the real tool); each attack trace carries LOIC's "Low Orbit Ion Cannon" signature; a UDP sink absorbs the udp-mode datagrams; every image digest-pinned |
+| `hoic` | http, benign | clean-room Python reimplementation of HOIC's documented booster-style HTTP flood (randomized User-Agent/Referer/URL rotation across concurrent GETs; **not** the real tool); every image digest-pinned |
 | `nat-gateway` | attack, benign, attack-one-to-one, attack-scan | two attackers and three benign users on an outside network reach the victim only through a NAT gateway container (DNAT port-forward, then MASQUERADE or one SNAT address per source); capture on the inside; `INSIDE_HOSTS` scan targets |
 | `metasploit-stage-4x` | python-stage, windows-stage, benign | version-pinned (era-matched): a Metasploit 4.15.0 (2017) source image stages a payload reverse_tcp; captures the plain-source Python stage and the length-prefixed Windows stage, with an inert stage body (no working payload) |
 | `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat | the shared benign scenario library: a HOME_NET workstation (`generator`), three internet sources (`internet-1`..`internet-3`) and five home devices (`home-1`..`home-5`) behind a NAT router (`router`) against one victim whose DNS, SMB and RDP responders run as a sidecar in its network namespace; every knob default cited in `mechanism.md` |
@@ -80,6 +82,51 @@ A benchmark dataset is often years old, and tools change their wire format over 
 - the pin is what makes the image reproducible (the digest is recorded in the trace's provenance). A 2017 toolchain that no longer compiles on a modern multi-arch host is attested from the pinned source rather than built from it, and the limit is stated in `mechanism.md` and the hand-off — never worked around by un-pinning.
 
 Reproduce only the era's wire-format **marker** (the bytes a detector keys on), never a working exploit or payload (`references/safety.md` rule 2). `metasploit-stage-4x` is the reference: the `victim` is the pinned Metasploit 4.15.0 handler, the `generator` is a stage-reading stub that never executes what it reads, and `expect.json` asserts the plain-source Python stage (the 2017 marker) and the length-prefix framing. The trace's `Tool version:`/`Era:` flow into provenance (`tool_version`, `era`) and the trace document.
+
+## Windows-only tool images (Wine/Mono) — reference pattern
+
+> **This pattern is an UNVERIFIED REFERENCE. It is not exercised by any lab that ships today, and it
+> runs NONE of the attack tools issue #54 names.** HOIC is closed-source RealBasic with no auditable
+> source to build from; LOIC's only unattended interface is its HIVEMIND IRC C2, which is out of scope
+> (`references/safety.md`); the Ares keylogger/RAT is out of scope. The `loic` and `hoic` labs shipped
+> here are **clean-room Python reimplementations** of each tool's documented wire behaviour (the
+> `mirai-telnet` precedent), **not** demonstrations of the Wine/Mono path below — their generators are
+> ordinary `python:3.12-slim` containers and exercise no Wine, Mono, Xvfb or headless GUI.
+
+Some Windows-only tools have no Linux build but **do** have auditable, buildable source. For a
+*future* such tool, a lab could run it headless in a Linux container under Wine (a Win32 tool) or Mono
+(a .NET tool), driving a GUI with a virtual X server (Xvfb). The generator image follows
+*Source-built tool images* above, with three additions:
+
+- **Build from auditable source — never pin or execute an untrusted prebuilt binary.** A `.exe`
+  downloaded from a release page is not auditable and Docker is not a VM boundary
+  (`references/safety.md`): fetch the tool's **source** by `ADD --checksum=sha256:…` and compile it in
+  the image, exactly as for a native source build. A tool that ships only a closed binary does **not**
+  qualify for this pattern.
+- **Pin the base by digest and declare the emulation layer.** `FROM …@sha256:…`, then install Wine (or
+  Mono) and Xvfb from pinned distro packages; the build has network, the running lab does not.
+- **Declare the platform and state the caveat honestly.** Wine runs x86/x64 Windows code, so set
+  `platform: linux/amd64`; on an arm64 host this runs under emulation (QEMU), which is slow and whose
+  fidelity is **unverified** — state that limit in `mechanism.md` and the hand-off, never work around it
+  by un-pinning or by substituting a prebuilt binary.
+
+```dockerfile
+# REFERENCE ONLY — unverified; no shipped lab uses this. Build from auditable SOURCE, never a binary.
+FROM debian:12-slim@sha256:<base-digest>
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wine xvfb winbind ca-certificates && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:<archive-hash> https://github.com/<org>/<tool>/archive/<commit>.tar.gz /src/
+# ... compile the tool from /src with its toolchain, then run headless:
+#   xvfb-run -a wine /build/<tool>.exe <args>
+LABEL org.opencontainers.image.revision="<commit>" \
+      org.opencontainers.image.source="https://github.com/<org>/<tool>"
+```
+
+A real-tool lab built this way would be marked **real** in provenance the same way the pinned-source
+tools are — `tool_version`/`era` from the brief, the source archive's checksum and OCI labels recorded
+per built service (`references/mission.md` → *Version-pinned tools*, *Real-tool labs*) — in contrast to
+the `loic`/`hoic` reimplementations, whose generator is pinned **only** by its base-image digest and
+records no real-tool source archive, exactly as `mirai-telnet` does.
 
 ## Fake-WAN addresses
 
