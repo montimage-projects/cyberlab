@@ -36,7 +36,7 @@ MODE = (ARGV[0] || ENV['MODE'] || 'python-stage')
 PYTHON_STAGE = <<~'PY'
   # Metasploit 4.15.0 python/meterpreter stage -- INERT cyberlab lab marker, not a real payload.
   # In Metasploit 4.14/4.15 the Python Meterpreter stage was sent as plain Python SOURCE like this
-  # (meterpreter.py opens with these imports); later versions send it as base64+zlib (issue #59).
+  # (meterpreter.py opens with these imports); later versions send it compressed and encoded (#59).
   # Nothing here runs: the target reads these bytes and never executes them (references/safety.md).
   import sys
   import struct

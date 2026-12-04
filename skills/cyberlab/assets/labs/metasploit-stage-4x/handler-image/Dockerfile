@@ -1,8 +1,8 @@
 FROM ruby:2.4.1-slim@sha256:61f83980ba8b01c7c46906d9b1092433a11ce2e2910dfc7fee5ae01ca5fdf217
 
 # Pinned Metasploit Framework 4.15.0 source (tag 4.15.0, commit 6793dd2,
-# released 2017-07-13). The archive is fetched by checksum so the image is reproducible and the
-# exact upstream revision is recorded; Metasploit Framework is BSD-3-Clause licensed.
+# released 2017-07-13). The archive is fetched by checksum so the exact upstream revision the wire
+# format follows is recorded (no built-image digest is); Metasploit Framework is BSD-3-Clause licensed.
 ARG MSF_COMMIT=6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4
 ARG MSF_VERSION=4.15.0
 ARG MSF_SHA256=75078fe77bc50fa0d5866fce40b8ffc00f5ff175afec9822ad2b35e7dcd59073

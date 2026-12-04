@@ -124,9 +124,23 @@ class Expectations(unittest.TestCase):
 
     def test_python_stage_checks_the_plain_source_version_marker(self):
         exps = self.expect["traces"]["python-stage.pcap"]
-        self.assertTrue(any('contains "import"' in e["filter"] and e.get("min", 0) >= 1 for e in exps))
+        self.assertTrue(any('contains "TRY_TO_FORK = True"' in e["filter"] and e.get("min", 0) >= 1 for e in exps))
+        self.assertFalse(any('contains "import"' in e["filter"] and e.get("min", 0) >= 1 for e in exps),
+                         '"import" also matches the modern base64+zlib wrapper; it is no era marker')
         self.assertTrue(any("metasploit-4.15.0-python-meterpreter-stage" in e["filter"] for e in exps))
         self.assertTrue(any("version marker" in e.get("claim", "") for e in exps))
+
+    def test_python_stage_rejects_the_modern_base64_zlib_wrapper(self):
+        exps = self.expect["traces"]["python-stage.pcap"]
+        for word in ("zlib", "b64decode"):
+            self.assertTrue(any(f'contains "{word}"' in e["filter"] and e.get("max") == 0 for e in exps), word)
+
+    def test_inert_python_stage_has_no_wrapper_words_on_the_wire(self):
+        rb = read("handler-image", "send_stage.rb")
+        stage = rb.split("PYTHON_STAGE = <<~'PY'", 1)[1].split("\nPY\n", 1)[0]
+        self.assertIn("TRY_TO_FORK = True", stage)
+        for word in ("zlib", "b64decode"):
+            self.assertNotIn(word, stage, f"the stage body is on the wire; {word!r} would trip its max:0 check")
 
     def test_windows_stage_checks_the_length_prefixed_marker(self):
         exps = self.expect["traces"]["windows-stage.pcap"]
