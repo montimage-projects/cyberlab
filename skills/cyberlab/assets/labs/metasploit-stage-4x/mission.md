@@ -18,3 +18,4 @@
 
 ## Log
 - 2026-12-04: initial era-matched Metasploit 4.15.0 staging traces (python-stage, windows-stage, benign) for issue #59
+- 2026-12-04: issue #68 — python-stage version marker now keys on the patched constant `TRY_TO_FORK = True` with `max: 0` checks for `zlib` and `b64decode` (`import` also matched the modern base64+zlib wrapper); lab re-run end to end after the Windows little-endian length-prefix change
