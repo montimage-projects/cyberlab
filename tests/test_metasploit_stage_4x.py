@@ -73,6 +73,36 @@ class SafetyInertStage(unittest.TestCase):
             self.assertNotIn(weapon, rb, f"handler must carry no runnable payload ({weapon})")
 
 
+class LengthPrefixByteOrder(unittest.TestCase):
+    """The prefix byte order follows the pinned 4.15.0 source: python/reverse_tcp.rb packs "N"
+    (big-endian), lib/msf/core/payload/windows.rb packs 'V' (little-endian DWORD)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("msf4x_stub_target", os.path.join(LAB, "stub_target.py"))
+        cls.stub = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.stub)
+
+    def test_target_reads_python_big_endian_and_windows_little_endian(self):
+        self.assertEqual(self.stub.LENGTH_FORMAT, {"python-stage": ">I", "windows-stage": "<I"})
+        self.assertEqual(self.stub.stage_length("python-stage", b"\x00\x00\x01\x00"), 256)
+        self.assertEqual(self.stub.stage_length("windows-stage", b"\x00\x01\x00\x00"), 256)
+
+    def test_handler_packs_python_N_and_windows_V(self):
+        rb = read("handler-image", "send_stage.rb")
+        self.assertIn("LENGTH_PACK = { 'python-stage' => 'N', 'windows-stage' => 'V' }", rb)
+        self.assertIn("pack(LENGTH_PACK.fetch(MODE))", rb)
+        self.assertNotIn("pack('N'))", rb, "the prefix byte order must come from LENGTH_PACK, per mode")
+
+    def test_python_stage_carries_the_patched_config_constants_as_plain_source(self):
+        rb = read("handler-image", "send_stage.rb")
+        for line in ("TRY_TO_FORK = True", "SESSION_EXPIRATION_TIMEOUT = 604800",
+                     "SESSION_COMMUNICATION_TIMEOUT = 300", "SESSION_RETRY_TOTAL = 3600",
+                     "SESSION_RETRY_WAIT = 10", "PAYLOAD_UUID = '"):
+            self.assertIn(line, rb)
+
+
 class MissionBrief(unittest.TestCase):
     def test_brief_carries_tool_version_and_era(self):
         m = trace_doc.read_mission(LAB)
