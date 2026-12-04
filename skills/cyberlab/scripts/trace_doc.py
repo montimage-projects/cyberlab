@@ -445,6 +445,10 @@ def cmd_provenance(a):
         prov["env"] = ctx.pop("env")
     prov["inputs"] = lab_inputs(a.lab)
     prov["inputs_recorded"] = "at generation"
+    brief = read_mission(a.lab)["fields"]
+    for src, dst in (("Tool version", "tool_version"), ("Era", "era")):
+        if brief.get(src):
+            prov[dst] = brief[src]
 
     compose = ctx.pop("compose", None)
     if isinstance(compose, dict):
@@ -1477,6 +1481,10 @@ def render(lab, trace, mission, expect, verify, now, lab_name="", mech=None, row
         L.append(f"- **Made for:** {f['Consumer']}")
     if f.get("Scope"):
         L.append(f"- **Mission scope:** {f['Scope']}")
+    if f.get("Tool version"):
+        L.append(f"- **Tool version:** {f['Tool version']}")
+    if f.get("Era"):
+        L.append(f"- **Era:** {f['Era']}")
     mode = name
     requests = [l for l in mission["log"] if re.search(rf"(?<![\w-]){re.escape(mode)}(\.pcap)?(?![\w-])", l.split("→", 1)[-1])]
     for r in requests:

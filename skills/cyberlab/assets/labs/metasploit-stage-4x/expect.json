@@ -1,0 +1,64 @@
+{
+  "max_frames": 10000,
+  "traces": {
+    "python-stage.pcap": [
+      {
+        "filter": "tcp.dstport == 4444 && tcp.flags.syn == 1 && tcp.flags.ack == 0",
+        "min": 1,
+        "claim": "the target opens a reverse TCP connection to the Metasploit 4.15.0 handler on 4444"
+      },
+      {
+        "filter": "tcp.port == 4444",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "both the target and the handler appear on the staging channel"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"import\"",
+        "min": 1,
+        "claim": "version marker: the Python Meterpreter stage is sent as PLAIN Python source (Metasploit 4.14/4.15 form), not base64+zlib"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"metasploit-4.15.0-python-meterpreter-stage\"",
+        "min": 1,
+        "claim": "the inert Metasploit 4.15.0 python stage marker is present on the wire"
+      }
+    ],
+    "windows-stage.pcap": [
+      {
+        "filter": "tcp.dstport == 4444 && tcp.flags.syn == 1 && tcp.flags.ack == 0",
+        "min": 1,
+        "claim": "the target opens a reverse TCP connection to the Metasploit 4.15.0 handler on 4444"
+      },
+      {
+        "filter": "tcp.port == 4444",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "both the target and the handler appear on the staging channel"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"WINDOWS-X86-METERPRETER-STAGE\"",
+        "min": 1,
+        "claim": "version marker: the Windows x86 stage is sent length-prefixed over the reverse_tcp channel (Metasploit 4.15.0 staging form)"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "tcp.port == 4444",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "ordinary request/response traffic is present on the same port"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"import\"",
+        "max": 0,
+        "claim": "benign traffic carries no plain-source Python stage"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"METERPRETER-STAGE\"",
+        "max": 0,
+        "claim": "benign traffic carries no Meterpreter stage marker"
+      }
+    ]
+  }
+}
