@@ -35,6 +35,20 @@ Docker's rule for an internal network drops traffic from the lab bridge to addre
 
 How the `benign-noise` template keeps to these rules: its `smb` mode sends only SMB1 Negotiate, an anonymous Session Setup and a Tree Connect to `IPC$`, never a Trans or Trans2 request, so it carries no MS17-010 check or exploit bytes (rule 2, checked by an expectation); its DNS and HTTP names are under `.invalid` (rule 3, checked on `dns.pcap`); its RDP cookie names Windows' built-in `Administrator` account with no password (rule 5: no real credentials); and `tls-retry-reset` sends only SYNs to a closed port 443, so no TLS byte is exchanged.
 
+## LOIC and HOIC flood labs
+
+The `loic` and `hoic` labs (issue #54) are lab-hosts-only flood generators on the no-egress internal
+bridge: every image is hash-pinned by `@sha256` digest, the generator sends only to the lab's TEST-NET
+victim, and the internal `inhibit_ipv4` network makes any attempt to reach a real host fail (rule 1).
+They carry **detection strings, not weapons** (rule 2): LOIC's "Low Orbit Ion Cannon" signature message
+and HOIC's booster-style header rotation are the bytes a detector keys on, with no reverse shell,
+persistence or exfiltration. **No prebuilt, untrusted Windows binary is ever executed** — LOIC and HOIC
+are clean-room Python reimplementations of the documented wire behaviour, because Docker is not a VM
+boundary and neither tool has a safe, pinnable headless path (HOIC is closed-source; LOIC's only
+unattended interface is HIVEMIND IRC C2). The **Ares keylogger/C2** (RAT) named in #54 is **out of
+scope**: a working keylogger or command-and-control channel is a weapon, not a marker, and is not
+reimplemented or run here.
+
 ## Live-payload mode
 
 Rules 1–5 above forbid running a working payload, so a default lab captures only the **stage
@@ -104,9 +118,13 @@ stage transfer, live TLV session and shell I/O). Its operator image is the lab's
 image pinned by digest, clears the upstream entrypoint (which adds a user and calls `su-exec`) and
 removes the file capabilities on `ruby` and `nmap`, so it runs read-only with every capability
 dropped and gains nothing. That image has not yet been built or run under this checklist; the first
-live run on an approved host is what checks it. The Windows Meterpreter half depends on issue #54 (a Windows payload cannot
-execute in a Linux container). **This threat model and checklist are to be reviewed before a
-live-payload lab is run or merged.**
+live run on an approved host is what checks it. Issue #54 (run Windows-only attack tools) is resolved by **reimplementation and documentation**, not
+by running a real Windows payload: the `loic` and `hoic` labs reimplement LOIC's and HOIC's documented
+flood wire behaviour in Python (see below), and `references/lab-authoring.md` documents the (unverified)
+Wine/Mono reference path for a future source-buildable Windows tool. Running a **real** Windows payload
+— the `msf-live-session` Windows Meterpreter half, or the Ares keylogger/C2 — remains **unimplemented
+and out of scope**; #54 does not change that. **This threat model and checklist are to be reviewed
+before a live-payload lab is run or merged.**
 
 ## Stopping everything
 
