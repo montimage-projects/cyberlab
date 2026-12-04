@@ -243,7 +243,7 @@ Tidy benign traces let a rule look silent in the lab and then false-alarm on rea
 | `internet-scan` | port and network scans (T1046) |
 | `tls-retry-reset-nat` | reset bursts: port scans (T1046) and RST-based DoS |
 
-Every scenario default comes from an OS, browser or protocol source cited in the template's `mechanism.md`; none is tuned on the US26/CIC-IDS2018 evaluation captures, and any re-run of the #91 rules over these traces is reported as post-hoc. The template pins its addresses (`198.51.100.160/28` as HOME_NET, the internet sources in `198.51.100.176/28`): a consumer whose rule uses `HOME_NET`/`EXTERNAL_NET` sets `HOME_NET` to `198.51.100.160/28` when replaying them. Run one `benign-noise` lab at a time: its subnet is fixed.
+Every scenario default comes from an OS, browser or protocol source cited in the template's `mechanism.md`; none is tuned on the US26/CIC-IDS2018 evaluation captures, and any re-run of the #91 rules over these traces is reported as post-hoc. The template pins its addresses (`198.51.100.160/28` as HOME_NET, the internet sources and the home router's outside address `.180` in `198.51.100.176/28`, the home LAN behind it in `198.51.100.224/28`): a consumer whose rule uses `HOME_NET`/`EXTERNAL_NET` sets `HOME_NET` to `198.51.100.160/28` when replaying them. Run one `benign-noise` lab at a time: its subnet is fixed.
 
 ## Examples
 
