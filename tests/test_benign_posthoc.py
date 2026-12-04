@@ -122,6 +122,11 @@ class PostHocReport(unittest.TestCase):
         for (engine, trace, sid), alerts in replay_counts(("results-pass2.tsv",)).items():
             if trace == "tls-retry-reset-nat":
                 self.assertEqual(rows[(trace, engine.capitalize(), sid)][0], alerts)
+        counts = replay_counts(("results-pass2.tsv",))
+        for engine, sid in (("Snort", "1091001"), ("Suricata", "1092002")):   # zero rows included
+            alerts, verdict = rows[("tls-retry-reset-nat", engine, sid)]
+            self.assertEqual(alerts, counts.get((engine.lower(), "tls-retry-reset-nat", sid), 0))
+            self.assertEqual(verdict, "reproduced" if alerts else "not reproduced")
         self.assertIn("Second-pass variant (designed after the first replay)", read(MECHANISM))
 
     def test_committed_traces_match_their_hashes(self):

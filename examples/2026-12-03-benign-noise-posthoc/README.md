@@ -65,10 +65,10 @@ The traces are committed in `traces/` (about 75 KB in total) with the runner's `
 | `tls-retry-reset-nat.pcap` | `2a446b1487c7e051404838179cff867cabc4c35f4d940f05fd98a7ca0d135c90` |
 | `win-keepalive.pcap` | `5ed7d5fdd45b585fc42110588f7ae0f48129411f3aa76fe28fb21ae93d143059` |
 
-- Produced by `cyberlab run` (cyberlab 1.6.0) from the `benign-noise` template at cyberlab commit `af5475830a1e14d1dbe074f7cf9e1aae20cf0522`; no input of the traces has changed since (`benign_noise.py`, `docker-compose.yml`, `nginx.conf`, `expect.json`); the only later template edit is the sentence in `mechanism.md` that points to this report. The provenance input hashes of `benign_noise.py` and `nginx.conf` equal the template files. `docker-compose.yml` differs only in the compose project `name:` line, which `cyberlab new` sets to `cyberlab-<lab>` (here `cyberlab-benign-noise-lab`), so its recorded hash differs.
+- The seven first-pass traces were produced by `cyberlab run` (cyberlab 1.6.0) from the `benign-noise` template at cyberlab commit `af5475830a1e14d1dbe074f7cf9e1aae20cf0522`. No input of those traces changed through `b93a6cf` (the #53 merge): there, `benign_noise.py` and `nginx.conf` equal their recorded provenance hashes, and `docker-compose.yml` differs only in the compose project `name:` line, which `cyberlab new` sets to `cyberlab-<lab>` (here `cyberlab-benign-noise-lab`). The only template edit in between was the sentence in `mechanism.md` that points to this report. Commit `48be45e` (#61) then changed `benign_noise.py`, `docker-compose.yml` and `expect.json` and added `router.sh` and `router-image/` for the new mode. The first-pass modes' code paths are unchanged, but the first-pass provenance hash of `benign_noise.py` now matches the `b93a6cf` file, not the current one.
 - `tls-retry-reset-nat.pcap` (second pass) was produced by `cyberlab run` (cyberlab 1.6.0) from the template at cyberlab commit `48be45e`; its provenance records the inputs `benign_noise.py`, `docker-compose.yml`, `nginx.conf`, `router.sh` and `router-image/Dockerfile`. `benign_noise.py`, `nginx.conf`, `router.sh` and the Dockerfile equal the template files. The recorded `docker-compose.yml` hash differs in the compose project `name:` line (here `cyberlab-bn61`) and in comment lines (the `# summary:` line and the header note on the router) added after the capture.
 - Knob values in the provenance files are the template defaults: `KEEPALIVE_SECONDS=45`, `POOL_CONNECTIONS=6`, `PAGE_REQUESTS=71`, `SYN_RETRIES=2`, `SYN_RETRY_SECONDS=3`, `SCAN_PORTS=23,445,3389`.
-- Regenerate: `cyberlab new <dir> --from benign-noise`, then `cyberlab run <dir> <mode>` for each mode (`skills/cyberlab/references/lab-authoring.md`, *Attaching benign scenarios*). New captures have new sequence numbers and timestamps, so their sha256 differ.
+- Regenerate: `cyberlab new <dir> --from benign-noise`, then `cyberlab run <dir> <mode>` for each mode (`skills/cyberlab/references/lab-authoring.md`, *Attaching benign scenarios*). New captures have new sequence numbers and timestamps, so their sha256 differ. Since #61 every mode builds and starts the home NAT router, which needs NET_ADMIN and `net.ipv4.ip_forward=1` from Docker's host.
 
 ## Engines and rules
 
@@ -86,7 +86,7 @@ Rules, read-only, from security-rule-generator commit `f5d3212` (PR #104), `exam
 | `snort.rules` | 20 | `80ea7dd2ed2bac511a27e1853684887eb598e16bedf554e113e5a5a2bcbd0df1` |
 | `suricata.rules` | 14 | `031f1c57c1f5ae2ba27dab05bdae0119bcacbd8cb49926721ba4ed93866d2c51` |
 
-The wrapper scripts, the Snort Dockerfile and these rule files are identical between that commit and the checkout used (`git diff f5d3212` is empty for them).
+The first pass ran from a checkout where `git diff f5d3212` was empty for the wrapper scripts, the Snort Dockerfile and these rule files.
 
 ### Deviations from #91
 
