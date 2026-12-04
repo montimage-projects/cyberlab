@@ -55,5 +55,31 @@ class ToolModesDocumentation(unittest.TestCase):
         self.assertIn("evaluation capture", expectations)
 
 
+class RealToolLabsDocumentation(unittest.TestCase):
+    def test_lab_authoring_templates_table_lists_the_real_tool_labs(self):
+        authoring = read_repo("skills/cyberlab/references/lab-authoring.md")
+        for template, modes in (
+            ("sfuzz", "attack-tcp, attack-udp, benign"),
+            ("thc-ssl-dos", "attack, benign"),
+            ("mirai-telnet", "scan, bruteforce, benign"),
+        ):
+            row = next((l for l in authoring.splitlines()
+                        if l.startswith("|") and f"`{template}`" in l), None)
+            self.assertIsNotNone(row, f"missing Templates row for {template}")
+            self.assertIn(modes, row)
+
+    def test_mission_has_real_tool_labs_section_with_provenance_split(self):
+        mission = read_repo("skills/cyberlab/references/mission.md")
+        self.assertIn("## Real-tool labs", mission)
+        section = mission.split("## Real-tool labs", 1)[1].split("\n## ", 1)[0]
+        # SFuzz / Saddam / THC are real pinned-source images; Mirai is a reimplementation.
+        self.assertIn("real pinned-source", section)
+        self.assertIn("reimplementation", section)
+        self.assertIn("behavioural reference", section)
+        self.assertIn("lab-traffic.md", section)
+        # the regression guard: no new first-trace line hides in this section
+        self.assertFalse(any(l.startswith("- Traces:") for l in section.splitlines()))
+
+
 if __name__ == "__main__":
     unittest.main()

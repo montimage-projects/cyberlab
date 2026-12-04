@@ -2,7 +2,7 @@
 
 Read this in Steps 1–3. A **mission** is one task: one protocol or one attack, for one consumer. It has one lab directory and as many trace files as the task needs. Everything in the lab exists for that task; anything else is left out. Later requests on the same task add traces to the same lab.
 
-Contents: [The brief](#the-brief) · [One task per lab](#one-task-per-lab) · [Output location](#output-location) · [Continue or start](#continue-or-start) · [Choose the generator](#choose-the-generator) · [Version-pinned tools](#version-pinned-tools-era-matched-traces) · [Expectations](#expectations) · [Mechanism](#mechanism) · [Mermaid diagrams](#mermaid-diagrams) · [Mission shapes](#mission-shapes) · [Benign scenario library](#benign-scenario-library) · [Examples](#examples)
+Contents: [The brief](#the-brief) · [One task per lab](#one-task-per-lab) · [Output location](#output-location) · [Continue or start](#continue-or-start) · [Choose the generator](#choose-the-generator) · [Version-pinned tools](#version-pinned-tools-era-matched-traces) · [Real-tool labs](#real-tool-labs) · [Expectations](#expectations) · [Mechanism](#mechanism) · [Mermaid diagrams](#mermaid-diagrams) · [Mission shapes](#mission-shapes) · [Benign scenario library](#benign-scenario-library) · [Examples](#examples)
 
 ## The brief
 
@@ -103,6 +103,22 @@ Benchmarks are often years old, and tools change their wire format: a rule tuned
 - **Pin the image from source at that tag.** Build the generator image from the tagged source on a digest-pinned base, fetched by checksum, exactly as *Source-built tool images* describes (`references/lab-authoring.md`): `FROM <base>:<tag>@sha256:…` and `ADD --checksum=sha256:… https://…/archive/<commit>.tar.gz /src/`, with `org.opencontainers.image.revision` / `.version` labels. The pin, not a live build, is what makes the image reproducible; a 2017 language/toolchain that will not compile on a modern host is noted under Uncertainty rather than worked around.
 - **Reproduce the era's wire format, not a weapon.** The trace needs the bytes a detector keys on for that era (the plain-source stage, the length-prefix framing), never a working exploit, reverse shell or runnable payload (`references/safety.md` rule 2). The reference lab `metasploit-stage-4x` shows the pattern: a pinned Metasploit 4.15.0 source image, a stage-transfer-only exchange, and `expect.json` filters that assert the version marker.
 - **Provenance carries the version.** The `Tool version:` and `Era:` lines are recorded in each trace's provenance (`tool_version`, `era`) and shown in its document, so a downstream reader knows which era the trace matches. `verify` asserts the version-specific marker through an ordinary `expect.json` filter (e.g. plain-source Python, not base64+zlib).
+
+## Real-tool labs
+
+Some missions need the **real tool's own traffic**, because a reimplementation can miss a mode the tool actually sends (montimage-projects/security-rule-generator#89 missed SFuzz's UDP mode that way). Four templates carry such tools, each isolated on an internal network with no egress:
+
+| Lab | Template | Modes | Provenance |
+|---|---|---|---|
+| SFuzz | `sfuzz` | attack-tcp, attack-udp, benign | real pinned-source image: `FROM` a digest-pinned Debian, `ADD --checksum` of a pinned Simple-Fuzzer commit, `org.opencontainers.image.revision`/`.source` labels |
+| Saddam SSDP | `saddam-ssdp` | attack, benign | real pinned-source image: Saddam and its pinject dependency fetched by checksum at pinned commits on a digest-pinned Python 2.7 base, with OCI revision/source/licence labels |
+| THC-SSL-DOS | `thc-ssl-dos` | attack, benign | real pinned-source image: the THC-SSL-DOS 1.4 binary built from a pinned source archive on a digest-pinned Debian, with OCI revision/source/licence labels |
+| Mirai | `mirai-telnet` | scan, bruteforce, benign | clean-room reimplementation (see below): generator pinned **only** by its base-image digest; victim built from a digest-pinned Alpine |
+
+- **SFuzz, Saddam SSDP and THC-SSL-DOS are real pinned-source tool images.** Each is built from a pinned upstream source commit (or archive) fetched by `ADD --checksum=sha256:…`, on a base image pinned by digest, with `org.opencontainers.image.revision`/`.source` labels that the trace's provenance and document record (`references/lab-authoring.md` → *Source-built tool images*). AC2's "built from a pinned source commit, with its provenance recorded" is fully met for these three.
+- **Mirai is a clean-room reimplementation, by design.** The issue's non-goal is any working Mirai bot or C2, so this lab reimplements only the documented scanner and telnet brute-force **wire behaviour** in Python; it never builds or runs Mirai's source. Its generator is therefore pinned **only** by its base-image digest, not built from a pinned Mirai commit — AC2's build-from-source clause does **not** apply to it. The `mirai/bot/scanner.c` commit it reimplements is recorded on the lab mission's `Method:` line as a **behavioural reference** (the documented behaviour it follows), never as build provenance: keep it off any `Tool version:` line, which `trace_doc.py` would pipe into the trace's `tool_version` provenance field.
+- **Requesting a real-tool lab.** A calling or generator skill requests one the same way as any lab: it writes a mission brief (*The brief* above) that names the tool on the `Method:` line, picks the matching template from the Templates table (`references/lab-authoring.md` → *Templates*), and lists the modes it needs. For a named tool, the brief's `Tool modes:` line enumerates every mode from the tool's public source before traces are chosen, so a mode the tool supports is never silently dropped.
+- The generator skills' own request docs (`../security-rule-generator` `skills/{mmt,snort,suricata}-rule-generator/references/lab-traffic.md`) are updated in a companion pull request in that repository.
 
 ## Expectations
 

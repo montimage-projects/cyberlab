@@ -126,6 +126,20 @@ class RelationExpectation(unittest.TestCase):
             self.assertIn("not", text)
             self.assertIn("bot", text)
 
+    def test_generator_image_is_digest_pinned(self):
+        with open(os.path.join(LAB, "docker-compose.yml")) as f:
+            compose = f.read()
+        self.assertIn("image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016", compose)
+        self.assertNotIn("image: python:3.12-slim\n", compose)
+
+    def test_method_cites_behavioral_reference_commit_not_tool_version(self):
+        with open(os.path.join(LAB, "mission.md")) as f:
+            mission = f.read()
+        method = next(l for l in mission.splitlines() if l.startswith("- Method:"))
+        self.assertIn("4889a6f797237f1d4210839bcefd9f89c57c0770", method)
+        self.assertIn("behavioral reference", method)
+        self.assertFalse(any(l.startswith("- Tool version:") for l in mission.splitlines()))
+
     def test_victim_image_is_pinned_and_uses_only_lab_credential(self):
         with open(os.path.join(LAB, "victim-image", "Dockerfile")) as f:
             text = f.read()

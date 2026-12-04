@@ -22,7 +22,7 @@ services:
     command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-scan}.pcap arp or tcp port 23 or tcp port 2323
     healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-scan}.pcap"], interval: 1s, retries: 30 }
   generator:
-    image: python:3.12-slim
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
     cap_add: [NET_RAW]
     networks:
       lab:

@@ -3,7 +3,7 @@
 - Consumer: montimage-projects/security-rule-generator#100, which replays verified cyberlab traces while building detection rules
 - Protocol: Telnet over TCP 23; scanner probes over TCP 23 and 2323; ARP on the lab network
 - Standards: CWE-307 Improper Restriction of Excessive Authentication Attempts (chosen by description); CAPEC-49 Password Brute Forcing (chosen by description); ATT&CK T1110.001 Password Guessing (chosen by description)
-- Method: jgamblin/Mirai-Source-Code `mirai/bot/scanner.c` documents SYNs to port 23, every tenth probe to port 2323, `tcph->seq = iph->daddr`, and its public credential table → this lab reimplements only those wire behaviours in Python; it never builds or runs Mirai's bot, loader, killer or C2
+- Method: jgamblin/Mirai-Source-Code `mirai/bot/scanner.c` (behavioral reference commit 4889a6f797237f1d4210839bcefd9f89c57c0770, not build provenance) documents SYNs to port 23, every tenth probe to port 2323, `tcph->seq = iph->daddr`, and its public credential table → this lab reimplements only those wire behaviours in Python; it never builds or runs Mirai's bot, loader, killer or C2
 - Traces: scan.pcap — at least 26 scanner SYNs inside the TEST-NET lab subnet, most to 23 with 2-4 to 2323, each with sequence number equal to the destination address, and at least 20 ARP requests in a 1 s window
 - Traces: bruteforce.pcap — failed public-table telnet logins followed by successful admin/admin
 - Traces: benign.pcap — ordinary admin telnet logins and ordinary ARP, with no failed login or scan-port variety
