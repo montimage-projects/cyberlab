@@ -1,6 +1,6 @@
-# summary: Metasploit 4.15.0 (2017) reverse_tcp staging: era-matched plain-source Python and length-prefixed Windows stages from a pinned MSF source image
+# summary: Metasploit 4.15.0 (2017) reverse_tcp staging: era-matched plain-source Python and length-prefixed Windows stages from a 4.15.0 handler emulator
 # Run: cyberlab run <lab> python-stage ; cyberlab run <lab> windows-stage ; cyberlab run <lab> benign
-# The handler is built from the pinned Metasploit Framework 4.15.0 source (see handler-image/Dockerfile).
+# The handler emulates the 4.15.0 wire format; its image attests the pinned 4.15.0 source by checksum but never builds or runs it (see handler-image/Dockerfile).
 # No payload runs and no shell is opened: the stage bytes are an inert marker (references/safety.md).
 name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-metasploit-stage-4x}
 networks:

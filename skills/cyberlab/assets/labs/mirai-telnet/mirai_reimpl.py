@@ -18,10 +18,6 @@ import sys
 import time
 import warnings
 
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", DeprecationWarning)
-    import telnetlib
-
 TESTNETS = tuple(ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"))
 # Entries documented in the public Mirai credential table.  The victim knows only admin:admin.
 PUBLIC_TABLE = [
@@ -108,6 +104,12 @@ def send_scan(host):
 
 def telnet_attempt(host, user, password, timeout=5):
     """One credential attempt on its own TCP connection; True only on a shell prompt."""
+    # Imported here, not at module level: telnetlib was removed in Python 3.13, and only this
+    # function needs it. The generator runs on python:3.12-slim (docker-compose.yml), while the
+    # host-side tests import this module without sending traffic, on any Python version.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        import telnetlib
     try:
         tn = telnetlib.Telnet(host, 23, timeout)
         banner = tn.read_until(b"login:", timeout)

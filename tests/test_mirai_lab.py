@@ -38,6 +38,15 @@ class MiraiGenerator(unittest.TestCase):
         for key in ("SCAN_SUBNET", "VICTIM_IP", "GENERATOR_IP"):
             os.environ.pop(key, None)
 
+    def test_generator_imports_without_telnetlib(self):
+        # telnetlib was removed in Python 3.13: the host-side tests must load the generator anyway.
+        with mock.patch.dict(sys.modules, {"telnetlib": None}):
+            mod = load_generator()
+        self.assertTrue(callable(mod.telnet_attempt))
+        with open(os.path.join(LAB, "mirai_reimpl.py")) as f:
+            top_level = [l for l in f if l.startswith(("import telnetlib", "from telnetlib"))]
+        self.assertEqual(top_level, [], "telnetlib must be imported inside telnet_attempt only")
+
     def test_victim_account_is_in_public_table(self):
         self.assertIn(("admin", "admin"), self.mod.PUBLIC_TABLE)
         self.assertIn(("admin", "password"), self.mod.BRUTE_FORCE_SEQUENCE)

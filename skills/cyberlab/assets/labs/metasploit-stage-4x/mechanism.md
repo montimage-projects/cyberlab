@@ -1,6 +1,6 @@
 # Mechanism: Metasploit 4.15.0 reverse_tcp payload staging (era-matched, 2017)
 
-**Who is who:** the **handler** is the lab's `victim` service, built from the pinned Metasploit Framework 4.15.0 source (`handler-image/`); it listens on TCP 4444 and, on connection, writes the second stage framed as a 4-byte length prefix followed by the stage bytes (big-endian for the Python stage, little-endian for the Windows x86 stage, as in the pinned source). The **target** is the lab's `generator` service, a first-stage stub emulator that opens the reverse TCP connection, reads the length-prefixed stage and exits **without executing it**. Docker gives them new addresses on every run; each trace's document records them.
+**Who is who:** the **handler** is the lab's `victim` service (`handler-image/`), a plain-Ruby emulator of the 4.15.0 reverse_tcp handler: the image pins its `ruby:2.4.1-slim` base by digest and carries the 4.15.0 source archive by checksum as an attested reference, but never unpacks, builds or runs the framework; it listens on TCP 4444 and, on connection, writes the second stage framed as a 4-byte length prefix followed by the stage bytes (big-endian for the Python stage, little-endian for the Windows x86 stage, as in the pinned source). The **target** is the lab's `generator` service, a first-stage stub emulator that opens the reverse TCP connection, reads the length-prefixed stage and exits **without executing it**. Docker gives them new addresses on every run; each trace's document records them.
 
 The era marker this lab exists for: in Metasploit 4.14/4.15 the Python Meterpreter stage was put on the wire as **plain Python source**, while later versions send it as **base64+zlib**. A rule tuned on today's traffic (for example Snort SID 1093042) can miss the 2017 form, so a 2017 dataset needs a trace of the plain-source stage (issue #59).
 
@@ -26,7 +26,7 @@ flowchart LR
   handler -- "len + PLAIN Python source stage" --> target
 ```
 
-The handler sends the length-prefixed Python Meterpreter stage as **plain Python source** (the 2017 form): the bytes on the wire contain readable Python (`import`, assignments) and the marker `metasploit-4.15.0-python-meterpreter-stage`, not a base64+zlib blob. The target reads the full length-prefixed stage and exits; it is never executed.
+The handler sends the length-prefixed Python Meterpreter stage as **plain Python source** (the 2017 form): the bytes on the wire contain readable Python, including the config constants `meterpreter_loader.rb` patches in as text (`TRY_TO_FORK = True`), and the marker `metasploit-4.15.0-python-meterpreter-stage`, not a base64+zlib blob (`expect.json` also requires no `zlib` or `b64decode` on the wire; a bare `import` would match the modern wrapper too). The target reads the full length-prefixed stage and exits; it is never executed.
 
 ## windows-stage.pcap
 

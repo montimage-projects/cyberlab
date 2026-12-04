@@ -14,9 +14,19 @@
         "claim": "both the target and the handler appear on the staging channel"
       },
       {
-        "filter": "tcp.port == 4444 && tcp.payload contains \"import\"",
+        "filter": "tcp.port == 4444 && tcp.payload contains \"TRY_TO_FORK = True\"",
         "min": 1,
-        "claim": "version marker: the Python Meterpreter stage is sent as PLAIN Python source (Metasploit 4.14/4.15 form), not base64+zlib"
+        "claim": "version marker: the Python Meterpreter stage is sent as PLAIN Python source (Metasploit 4.14/4.15 form): the config constants meterpreter_loader.rb patches in are readable on the wire"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"zlib\"",
+        "max": 0,
+        "claim": "version marker: no zlib decompression wrapper on the wire (later Metasploit versions send the Python stage base64+zlib)"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"b64decode\"",
+        "max": 0,
+        "claim": "version marker: no base64 decoding wrapper on the wire (later Metasploit versions send the Python stage base64+zlib)"
       },
       {
         "filter": "tcp.port == 4444 && tcp.payload contains \"metasploit-4.15.0-python-meterpreter-stage\"",
@@ -53,6 +63,11 @@
         "filter": "tcp.port == 4444 && tcp.payload contains \"import\"",
         "max": 0,
         "claim": "benign traffic carries no plain-source Python stage"
+      },
+      {
+        "filter": "tcp.port == 4444 && tcp.payload contains \"TRY_TO_FORK\"",
+        "max": 0,
+        "claim": "benign traffic carries no patched Meterpreter config constant"
       },
       {
         "filter": "tcp.port == 4444 && tcp.payload contains \"METERPRETER-STAGE\"",
