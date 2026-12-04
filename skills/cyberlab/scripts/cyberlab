@@ -25,6 +25,10 @@
 #   verify <lab> [trace.pcap]...  check traces in <lab>/out against <lab>/expect.json
 #   doc <lab> [trace.pcap]...     (re)write out/<trace>.md: what the trace contains, how it was
 #                                 generated and how to reproduce it (run, craft and verify write it too)
+#   profile <lab> <profile>[+<profile>]... | --set rule-test [trace.pcap]...
+#                                 derive verified traces under capture profiles (checksum-bad,
+#                                 pcapng, snaplen-N, ts-ns) into out/profiles/<profile>/;
+#                                 profile --list names them (references/capture-profiles.md)
 #   down <lab> [--images]         tear one lab down; --images also removes the images compose
 #                                 built for it (pulled images and the tools image are kept)
 #   status [lab]                  containers, networks, volumes and built images of every cyberlab
@@ -376,6 +380,33 @@ cmd_doc() { # <lab> [trace.pcap]...: (re)write out/<trace>.md from mission.md, e
   tools -v "$lab:/lab" -- python3 /cyberlab/trace_doc.py doc --lab /lab --lab-name "$(basename "$lab")" --version "$(skill_version)" ${a[@]+"${a[@]}"} || die "trace_doc.py failed (above)." 2
 }
 
+cmd_profile() { # <lab> <profile>... | --set <name> [trace.pcap]...: derived traces in out/profiles/<profile>/
+  local usage_line="usage: cyberlab profile <lab> <profile>[+<profile>]... | --set rule-test [trace.pcap]...   (cyberlab profile --list)"
+  if [ "${1:-}" = "--list" ]; then
+    need_docker; need_tools
+    tools -- python3 /cyberlab/capture_profile.py --list; return
+  fi
+  [ $# -ge 2 ] || die "$usage_line"
+  local lab="$1"; shift
+  local orig=("$@") a=() p=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --set) [ -n "${2:-}" ] || die "profile: --set needs a set name (rule-test)."; a+=(--set "$2"); p=1; shift 2;;
+      -*) die "profile: unknown option '$1'. $usage_line";;
+      *.pcap) case "$1" in */*|.*|*[!A-Za-z0-9._-]*) die "profile: trace '$1' must be a trace name in out/, e.g. attack.pcap.";; esac
+              a+=(--trace "$1"); shift;;
+      *) case "$1" in *[!a-z0-9+-]*) die "profile: '$1' is not a profile name (cyberlab profile --list).";; esac
+         a+=(--profile "$1"); p=1; shift;;
+    esac
+  done
+  [ "$p" = 1 ] || die "profile: name a profile or --set. $usage_line"
+  [ -d "$lab/out" ] || die "no $lab/out: generate and verify a trace first (cyberlab run or craft)."
+  need_docker; need_tools
+  lab="$(abspath "$lab")"
+  tools -v "$lab:/lab" -- python3 /cyberlab/capture_profile.py --lab /lab --version "$(skill_version)" \
+    --command "cyberlab profile <lab> $(shq "${orig[@]}")" "${a[@]}"
+}
+
 cmd_down() {
   local lab="" rmi=() proj="" left
   while [ $# -gt 0 ]; do case "$1" in --images) rmi=(--rmi local); shift;; -*) die "down: unknown option '$1'.";; *) [ -z "$lab" ] || die "usage: cyberlab down <lab> [--images]"; lab="$1"; shift;; esac; done
@@ -449,6 +480,7 @@ c="${1:-}"; [ $# -gt 0 ] && shift
 case "$c" in
   doctor) cmd_doctor "$@";; build) cmd_build "$@";; templates) cmd_templates;; labs) cmd_labs "$@";; new) cmd_new "$@";;
   check) cmd_check "$@";; run) cmd_run "$@";; craft) cmd_craft "$@";; verify) cmd_verify "$@";; doc) cmd_doc "$@";;
+  profile) cmd_profile "$@";;
   down) cmd_down "$@";; status) cmd_status "$@";; nuke) cmd_nuke "$@";;
   -h|--help|help) usage;;
   "") usage; exit 1;;

@@ -311,6 +311,7 @@ The CLI underneath (`skills/cyberlab/scripts/cyberlab --help`):
 | `cyberlab craft <lab> <trace> --script <file.py> [-- args]` | same, from your own generator script in the lab directory |
 | `cyberlab verify <lab> [trace.pcap]...` | check traces against `expect.json` (and rewrite their documents) |
 | `cyberlab doc <lab> [trace.pcap]...` | (re)write `out/<trace>.md`, the reproduction document, e.g. for traces made before documents existed; warns (`WARN doc`) when the brief has no `Standards:` line or `mechanism.md` leaves out one of its entries (a lab made before 1.5.0: add `Standards: <entries>` or `Standards: none — <why>` to its `mission.md`) |
+| `cyberlab profile <lab> <profile>... \| --set rule-test [trace.pcap]...` | derive verified traces under capture profiles (`checksum-bad`, `pcapng`, `snaplen-N`, `ts-ns`, joined with `+`) into `out/profiles/<profile>/`, for running a rule as a benchmark dataset captured it; per-engine flags in `references/capture-profiles.md` |
 | `cyberlab status [lab]` / `down <lab> [--images]` / `nuke [--images]` | list / stop one / remove every cyberlab lab; `--images` also removes the images built for the lab(s), never pulled images or the tools image (`status` is the dry run of both) |
 
 Exit codes: `0` ok, `1` usage or environment error, `2` a policy, lab or expectation check failed.
@@ -380,8 +381,9 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── lab_policy.py       isolation policy for a resolved compose file
 │   │   ├── verify.py           expectations check (tshark filters, counts, time windows, distinct values, spacing, endpoints)
 │   │   ├── craft_pcap.py       synthetic traces: payloads behind real headers
+│   │   ├── capture_profile.py  capture profiles: bad checksums, pcapng, snap length, ns timestamps
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
-│   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, safety
+│   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, capture profiles, safety
 │   ├── assets/labs/            17 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, benign-noise, nat-gateway
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals

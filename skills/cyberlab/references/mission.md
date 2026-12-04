@@ -245,6 +245,10 @@ Tidy benign traces let a rule look silent in the lab and then false-alarm on rea
 
 Every scenario default comes from an OS, browser or protocol source cited in the template's `mechanism.md`; none is tuned on the US26/CIC-IDS2018 evaluation captures, and any re-run of the #91 rules over these traces is reported as post-hoc. The template pins its addresses (`198.51.100.160/28` as HOME_NET, the internet sources and the home router's outside address `.180` in `198.51.100.176/28`, the home LAN behind it in `198.51.100.224/28`): a consumer whose rule uses `HOME_NET`/`EXTERNAL_NET` sets `HOME_NET` to `198.51.100.160/28` when replaying them. Run one `benign-noise` lab at a time: its subnet is fixed.
 
+## Capture profiles
+
+A rule that passes on lab traces can still fail on the evaluation dataset for reasons that have nothing to do with its logic: offloaded TCP/UDP checksums, the pcapng format, frames cut to a snap length, nanosecond timestamps. When the consumer is a detection-rule skill, run `cyberlab profile <lab> --set rule-test` after the traces verify. It derives each trace under `checksum-bad` and `pcapng` into `out/profiles/<profile>/`, and the consumer runs its rule on those traces too. Add `snaplen-200` (reported, not gating) when the dataset cuts frames. `references/capture-profiles.md` lists the profiles, the flag each engine needs (Snort `-k none`, Suricata `-k none`, Zeek `-C`) and the `test_rule.sh` contract. Profiles are validated on lab traffic only, never tuned on the evaluation captures.
+
 ## Examples
 
 **A rule generator needs evidence for an FTP brute-force rule.** The caller states: FTP, failed logins in a time window, the rule must stay silent on a normal login.
