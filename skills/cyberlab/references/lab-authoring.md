@@ -35,6 +35,9 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | `port-scan` | attack, benign | stdlib socket scan; capture of all TCP |
 | `protocol-capture` | capture | a protocol's own server and client (Redis example) exercising every message type |
 | `saddam-ssdp` | attack, benign | pinned-source Saddam generator on Python 2.7; SSDP reflector, spoofing and amplification-ratio expectation |
+| `sfuzz` | attack-tcp, attack-udp, benign | real pinned-source Simple-Fuzzer (SFuzz `-T` TCP / `-U` UDP) built from a pinned commit on a digest-pinned Debian; victim on a pinned `python:3.12-slim` digest |
+| `thc-ssl-dos` | attack, benign | real THC-SSL-DOS 1.4 binary built from a pinned source archive; TLS-renegotiation flood against an `openssl s_server` pool pinned to TLS 1.2 |
+| `mirai-telnet` | scan, bruteforce, benign | clean-room Python reimplementation of Mirai's documented scanner + telnet brute-force wire behaviour (no bot/C2); BusyBox telnetd victim on a pinned Alpine digest |
 | `ddos-multi-source` | attack, benign | 10 pinned attacker sources flood one nginx victim at a per-source rate with jitter; one gating generator waits for every source |
 | `nat-gateway` | attack, benign, attack-one-to-one, attack-scan | two attackers and three benign users on an outside network reach the victim only through a NAT gateway container (DNAT port-forward, then MASQUERADE or one SNAT address per source); capture on the inside; `INSIDE_HOSTS` scan targets |
 | `metasploit-stage-4x` | python-stage, windows-stage, benign | version-pinned (era-matched): a Metasploit 4.15.0 (2017) source image stages a payload reverse_tcp; captures the plain-source Python stage and the length-prefixed Windows stage, with an inert stage body (no working payload) |
