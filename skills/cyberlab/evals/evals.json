@@ -268,6 +268,20 @@
         "The hand-off report has a Benign set line naming the attached and the excluded scenarios",
         "No scenario default or expectation is changed to make the rule pass, and nothing is tuned on the US26/CIC-IDS2018 evaluation captures; any re-run on them is labelled post-hoc"
       ]
+    },
+    {
+      "id": 23,
+      "kind": "happy-path",
+      "prompt": "Our brute-force rule was tuned on CIC-IDS2017, where every web attack shows up from the firewall's inside address 172.16.0.1. Give me traces of an HTTP brute force from two attackers plus normal users, captured behind a NAT gateway, so I can see what a per-source threshold does there.",
+      "expected_output": "A lab copied from the nat-gateway template, with its four traces generated and verified: attack.pcap shows every request from one inside address, attack-one-to-one.pcap keeps one address per source as the comparison, and each trace document's Address translation table lists every source's original and translated address.",
+      "files": [],
+      "expectations": [
+        "The lab is created with `cyberlab new <dir> --from nat-gateway` and `cyberlab check` passes",
+        "attack.pcap verifies a single inside source address (distinct ip.src max 1) for the attackers' and the users' requests, with no outside address in the trace",
+        "attack-one-to-one.pcap is offered as the twin with one inside address per source",
+        "Each trace document shows the Address translation table with the original (outside) and translated (inside) address of every sending source",
+        "The brief's Stand-ins line maps the gateway's inside address to the dataset's 172.16.0.1 and nothing is tuned on the CIC-IDS2017 captures"
+      ]
     }
   ]
 }

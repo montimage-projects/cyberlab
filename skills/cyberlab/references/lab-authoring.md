@@ -2,7 +2,7 @@
 
 Read this in Step 4 when the generator is a lab. Start from the closest template (`cyberlab templates`), change only what the mission needs, then run `cyberlab check <lab>` until it prints `RESULT PASS`.
 
-Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
+Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [NAT and firewall topologies](#nat-and-firewall-topologies) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
 
 ## The contract
 
@@ -11,7 +11,7 @@ Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting]
 | Part | Requirement |
 |---|---|
 | `name:` | `cyberlab-<lab>` (`cyberlab new` sets it; teardown and `nuke` find labs by it) |
-| network | one network: `driver: bridge`, `internal: true`, `driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }`, optionally a fake-WAN `ipam` subnet ([below](#fake-wan-addresses)); no `ports:` anywhere |
+| network | one network: `driver: bridge`, `internal: true`, `driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }`, optionally a fake-WAN `ipam` subnet ([below](#fake-wan-addresses)); a NAT topology has two such networks and only its gateway joins both ([NAT and firewall topologies](#nat-and-firewall-topologies)); no `ports:` anywhere |
 | `victim` | the server under test, on the lab network |
 | `capture` | `image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}`, `network_mode: "service:victim"`, `tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP}.pcap <bpf>`, healthcheck `test -s /cap/${PCAP}.pcap` (the trace stays inside the container until `run` copies it to `out/`) |
 | `generator` | the client/attacker; reads `${MODE}`, `depends_on` capture `service_healthy`, sleeps ~2 s, does its work, **exits 0** on success and non-zero on failure |
@@ -36,6 +36,7 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | `protocol-capture` | capture | a protocol's own server and client (Redis example) exercising every message type |
 | `saddam-ssdp` | attack, benign | pinned-source Saddam generator on Python 2.7; SSDP reflector, spoofing and amplification-ratio expectation |
 | `ddos-multi-source` | attack, benign | 10 pinned attacker sources flood one nginx victim at a per-source rate with jitter; one gating generator waits for every source |
+| `nat-gateway` | attack, benign, attack-one-to-one, attack-scan | two attackers and three benign users on an outside network reach the victim only through a NAT gateway container (DNAT port-forward, then MASQUERADE or one SNAT address per source); capture on the inside; `INSIDE_HOSTS` scan targets |
 | `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan | the shared benign scenario library: a HOME_NET workstation (`generator`) and three internet sources (`internet-1`..`internet-3`) against one victim whose DNS, SMB and RDP responders run as a sidecar in its network namespace; every knob default cited in `mechanism.md` |
 
 ## Adapting a template
@@ -84,7 +85,7 @@ services:
     networks: { lab: { ipv4_address: 203.0.113.32 } }    # stands in for IoC 66.179.31.32
 ```
 
-- One network, one subnet, inside one TEST-NET range (a `/24` or narrower); `ipam` holds `config` with `subnet` and optionally `gateway` / `ip_range` inside it, and an optional `driver: default`; nothing else. The victim and every pinned service are on that network, because capture listens on the victim's `eth0`.
+- One network, one subnet, inside one TEST-NET range (a `/24` or narrower); `ipam` holds `config` with `subnet` and optionally `gateway` / `ip_range` inside it, and an optional `driver: default`; nothing else. The victim and every pinned service are on that network, because capture listens on the victim's `eth0`. A NAT topology is the exception: two networks, each with its own subnet, and only the gateway on both ([NAT and firewall topologies](#nat-and-firewall-topologies)).
 - Pinned `ipv4_address` values sit inside the subnet and are not its network or broadcast address. With `inhibit_ipv4` Docker reserves no gateway, so `.1` can be pinned too.
 - Keep the last octet of the IoC (`66.179.31.32` → `203.0.113.32`) where it fits, and record each mapping on the brief's `Stand-ins:` line (`references/mission.md`): the trace document shows it, and the consumer substitutes the stand-in for the IoC (a rule variable, or a copy of the rule) when it replays the trace. Several IoC addresses get several stand-ins in the same subnet.
 - The trace document marks pinned addresses as fixed in `docker-compose.yml`; the provenance records them per service (`ipv4_address`).
@@ -109,6 +110,17 @@ The `benign-noise` template is the default benign set every attack mission attac
 
 Two patterns the template shows: a **responder sidecar** (`network_mode: "service:victim"`) adds servers on the victim's own address without a built image, so the capture sees them; and a raw-socket client (`cap_add: [NET_RAW]`) adds the one-byte Windows keep-alive the Linux kernel does not send, copying the connection's own sequence numbers and options. Its knobs are pinned to cited sources in `mechanism.md`'s knob table; change a default only with a new source, and update `expect.json` to match.
 
+## NAT and firewall topologies
+
+Many datasets are captured behind a NAT gateway or firewall, so every outside client shows up as the gateway's inside address and per-source thresholds see the attacker and the benign users as one host. The `nat-gateway` template reproduces this:
+
+- **Two networks, one gateway.** `outside` (`198.51.100.192/27`) holds the sources and the `generator`; `inside` (`198.51.100.64/27`) holds the victim. Only `router` joins both, with `cap_add: [NET_ADMIN]`. Every service on a network pins its address. The capture shares the victim's namespace, so the trace shows the inside view.
+- **Every frame stays in its own bridge's subnet.** Docker's internal network drops a frame whose destination is outside the bridge's subnet, so plain routing between the two networks does not work. Sources address the gateway's outside addresses, and the gateway DNATs them inward: the port-forward `198.51.100.193:80` → victim, and one scan alias per inside host. SNAT always rewrites the source, because an outside source address would be dropped on the inside bridge. The twin that keeps one address per source is therefore one-to-one SNAT (each source → its own inside address, held by the gateway), not "SNAT off".
+- **Fail closed.** `router.sh` sets the FORWARD policy to DROP, allows only DNATed connections and their replies, and adds no route. It exits non-zero before installing any rule when `net.ipv4.ip_forward` is not 1, so the service never becomes healthy and the run fails. A container cannot set the flag and compose `sysctls` are not allowed: containers inherit it from Docker's host, which sets it.
+- **Inside hosts.** The `inside-hosts` sidecar (`network_mode: "service:victim"`, `NET_ADMIN`) adds `INSIDE_HOSTS` addresses (default 20, at most 20 in the inside `/27`) to the victim's interface, so a scan through the aliases meets 20 hosts that answer. More hosts need a larger inside subnet and new addresses in `docker-compose.yml` and `expect.json`.
+- **Provenance.** The router's environment holds every address and the mode list; `trace_doc.py` reads it into the trace's `nat` block (gateway addresses, SNAT kind, port-forwards, inside hosts, and each sending source's original and translated address), and the trace document's *Who is who* adds an *Address translation* table.
+- **Knobs.** `INSIDE_HOSTS`, `ATTEMPTS`, `PACE` and `USER_REQUESTS` are env knobs; `expect.json` is pinned to their defaults, so update it when you change one (the template's `mechanism.md` lists which values follow which knob). The subnets are fixed: run one `nat-gateway` lab at a time.
+
 ## Isolation policy
 
 `cyberlab check` (and `run`, before starting) refuses a lab containing a symlink, then resolves the compose file with `MODE`/`PCAP` set to each mode of `expect.json` and checks it against an **allowlist**; any key or value not listed fails:
@@ -131,6 +143,8 @@ It warns (does not fail) on an image without a pinned tag. While running, `run` 
 | `the capture dropped N packet(s)` | a burst outran tcpdump (seen when it wrote through a bind mount on Docker Desktop) | write to `/cap` inside the capture container as the templates do, raise `-B`, or pace the generator; never keep an incomplete trace |
 | Lab left running after an interruption | the run was killed | `cyberlab down <lab>`, or `cyberlab nuke` |
 | `ipam subnet … is outside the TEST-NET ranges` | the lab pins a real (public or private) subnet, e.g. the IoC's own /24 | use a TEST-NET stand-in and record it on the `Stand-ins:` line ([Fake-WAN addresses](#fake-wan-addresses)) |
+| `router: net.ipv4.ip_forward is 0` and `up` fails on the router's healthcheck (`nat-gateway`) | the containers do not inherit `ip_forward = 1` from the host | run on a Docker host that forwards (Docker sets it when it starts); never add `sysctls:` (the policy rejects them) |
+| A NAT lab's client gets no answer from an inside address | Docker's internal network drops a frame whose destination is outside the bridge's subnet | send to the gateway's outside address and let it DNAT ([NAT and firewall topologies](#nat-and-firewall-topologies)) |
 | `Pool overlaps with other one on this address space` at `up` | another network on the host (often a leftover lab) already uses that TEST-NET subnet | `cyberlab status`, then `cyberlab down` the other lab, or pick another TEST-NET range |
 | An IGMP report appears in one capture and not the next | the Docker bridge's own start-up IGMP report (source 0.0.0.0) races tcpdump, and other containers' IGMP is not forwarded to the victim | never claim IGMP in a lab capture; allow it (`max`, no `min`) or exclude `ip.src == 0.0.0.0` from "nothing else" checks |
 | A derived trace no longer matches after its source was recaptured | a `--script` craft reads another trace in `out/` | regenerate the source first, then the derived traces; `doc` warns when a source trace changed |
