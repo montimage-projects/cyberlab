@@ -384,7 +384,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── capture_profile.py  capture profiles: bad checksums, pcapng, snap length, ns timestamps
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
 │   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, capture profiles, safety
-│   ├── assets/labs/            17 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, benign-noise, nat-gateway
+│   ├── assets/labs/            19 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals
 │   └── docs/README.md          catalog page for the skill
