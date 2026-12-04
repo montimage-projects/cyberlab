@@ -101,6 +101,17 @@ class MsfLiveSession(unittest.TestCase):
         claims = " ".join(c.get("claim", "") for c in expect["traces"]["session.pcap"])
         self.assertIn("session", claims.lower())
 
+    def test_expect_json_rejects_a_stage_only_trace(self):
+        """The stage flows handler->victim (srcport 4444) and the Python stager sends no data, so only
+        a running payload sends data toward the handler. A check on victim->handler data segments
+        must exist, or a stage-only capture would verify (review C1)."""
+        checks = json.loads(self._read("expect.json"))["traces"]["session.pcap"]
+        post_stage = [c for c in checks
+                      if "tcp.dstport == 4444" in c["filter"] and "tcp.len > 0" in c["filter"]
+                      and "tcp.srcport" not in c["filter"] and "tcp.port" not in c["filter"]]
+        self.assertTrue(post_stage, "no victim->handler data-segment check in expect.json")
+        self.assertTrue(all(c.get("min", 0) >= 5 and "max" not in c for c in post_stage), post_stage)
+
 
 if __name__ == "__main__":
     unittest.main()
