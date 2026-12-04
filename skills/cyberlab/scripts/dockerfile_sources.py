@@ -8,7 +8,8 @@ import os
 import re
 import shlex
 
-OCI_LABELS = ("org.opencontainers.image.revision", "org.opencontainers.image.source")
+OCI_LABELS = ("org.opencontainers.image.revision", "org.opencontainers.image.source",
+              "org.opencontainers.image.version")
 URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 FETCH_RES = (
     ("git clone", re.compile(r"\bgit\s+clone\b", re.I)),

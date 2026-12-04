@@ -1,0 +1,33 @@
+# summary: Metasploit 4.15.0 (2017) reverse_tcp staging: era-matched plain-source Python and length-prefixed Windows stages from a pinned MSF source image
+# Run: cyberlab run <lab> python-stage ; cyberlab run <lab> windows-stage ; cyberlab run <lab> benign
+# The handler is built from the pinned Metasploit Framework 4.15.0 source (see handler-image/Dockerfile).
+# No payload runs and no shell is opened: the stage bytes are an inert marker (references/safety.md).
+name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-metasploit-stage-4x}
+networks:
+  lab:
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+services:
+  victim:
+    build: ./handler-image
+    networks: { lab: null }
+    environment:
+      STAGE_PORT: "4444"
+    command: ruby /opt/send_stage.rb ${MODE:-python-stage}
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-python-stage}.pcap tcp port 4444
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-python-stage}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    image: python:3.12-slim
+    networks: { lab: null }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    environment:
+      HANDLER_IP: victim
+      STAGE_PORT: "4444"
+    volumes: ["./stub_target.py:/lab/stub_target.py:ro"]
+    command: python /lab/stub_target.py ${MODE:-python-stage}

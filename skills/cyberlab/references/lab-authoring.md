@@ -2,7 +2,7 @@
 
 Read this in Step 4 when the generator is a lab. Start from the closest template (`cyberlab templates`), change only what the mission needs, then run `cyberlab check <lab>` until it prints `RESULT PASS`.
 
-Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [NAT and firewall topologies](#nat-and-firewall-topologies) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
+Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Version-pinned images](#version-pinned-tool-images-era-matched-traces) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [NAT and firewall topologies](#nat-and-firewall-topologies) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
 
 ## The contract
 
@@ -37,6 +37,7 @@ Keep the service names `generator` (attacker or client) and `victim` (victim or 
 | `saddam-ssdp` | attack, benign | pinned-source Saddam generator on Python 2.7; SSDP reflector, spoofing and amplification-ratio expectation |
 | `ddos-multi-source` | attack, benign | 10 pinned attacker sources flood one nginx victim at a per-source rate with jitter; one gating generator waits for every source |
 | `nat-gateway` | attack, benign, attack-one-to-one, attack-scan | two attackers and three benign users on an outside network reach the victim only through a NAT gateway container (DNAT port-forward, then MASQUERADE or one SNAT address per source); capture on the inside; `INSIDE_HOSTS` scan targets |
+| `metasploit-stage-4x` | python-stage, windows-stage, benign | version-pinned (era-matched): a Metasploit 4.15.0 (2017) source image stages a payload reverse_tcp; captures the plain-source Python stage and the length-prefixed Windows stage, with an inert stage body (no working payload) |
 | `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat | the shared benign scenario library: a HOME_NET workstation (`generator`), three internet sources (`internet-1`..`internet-3`) and five home devices (`home-1`..`home-5`) behind a NAT router (`router`) against one victim whose DNS, SMB and RDP responders run as a sidecar in its network namespace; every knob default cited in `mechanism.md` |
 
 ## Adapting a template
@@ -66,6 +67,16 @@ LABEL org.opencontainers.image.revision="<commit>" \
 ```
 
 `cyberlab check` warns when a remote `ADD` has no `--checksum`, and when a `RUN` fetches source while the Dockerfile pins no checksum. At generation the trace's provenance records those URLs, checksums and labels for each built service, and the trace document lists them under *How it was generated*.
+
+## Version-pinned tool images (era-matched traces)
+
+A benchmark dataset is often years old, and tools change their wire format over time, so a rule tuned on today's traffic can miss the form the dataset carries (`references/mission.md` → *Version-pinned tools (era-matched traces)*). When the mission's `Tool version:` / `Era:` lines name a dated tool, pin the image to that version:
+
+- base it on the language/runtime image of that era, pinned by digest (`FROM ruby:2.4.1-slim@sha256:…` for a 2017 Ruby tool);
+- fetch the tool from the tagged source by checksum (`ADD --checksum=sha256:… https://github.com/<org>/<tool>/archive/<commit>.tar.gz /src/`), and label `org.opencontainers.image.version=<tag>` beside `revision` and `source`;
+- the pin is what makes the image reproducible (the digest is recorded in the trace's provenance). A 2017 toolchain that no longer compiles on a modern multi-arch host is attested from the pinned source rather than built from it, and the limit is stated in `mechanism.md` and the hand-off — never worked around by un-pinning.
+
+Reproduce only the era's wire-format **marker** (the bytes a detector keys on), never a working exploit or payload (`references/safety.md` rule 2). `metasploit-stage-4x` is the reference: the `victim` is the pinned Metasploit 4.15.0 handler, the `generator` is a stage-reading stub that never executes what it reads, and `expect.json` asserts the plain-source Python stage (the 2017 marker) and the length-prefix framing. The trace's `Tool version:`/`Era:` flow into provenance (`tool_version`, `era`) and the trace document.
 
 ## Fake-WAN addresses
 

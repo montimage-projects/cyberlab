@@ -2,7 +2,7 @@
 
 Read this in Steps 1–3. A **mission** is one task: one protocol or one attack, for one consumer. It has one lab directory and as many trace files as the task needs. Everything in the lab exists for that task; anything else is left out. Later requests on the same task add traces to the same lab.
 
-Contents: [The brief](#the-brief) · [One task per lab](#one-task-per-lab) · [Output location](#output-location) · [Continue or start](#continue-or-start) · [Choose the generator](#choose-the-generator) · [Expectations](#expectations) · [Mechanism](#mechanism) · [Mermaid diagrams](#mermaid-diagrams) · [Mission shapes](#mission-shapes) · [Benign scenario library](#benign-scenario-library) · [Examples](#examples)
+Contents: [The brief](#the-brief) · [One task per lab](#one-task-per-lab) · [Output location](#output-location) · [Continue or start](#continue-or-start) · [Choose the generator](#choose-the-generator) · [Version-pinned tools](#version-pinned-tools-era-matched-traces) · [Expectations](#expectations) · [Mechanism](#mechanism) · [Mermaid diagrams](#mermaid-diagrams) · [Mission shapes](#mission-shapes) · [Benign scenario library](#benign-scenario-library) · [Examples](#examples)
 
 ## The brief
 
@@ -16,6 +16,8 @@ Write `<lab>/mission.md` with exactly these lines (`ASSUMED:` in front of each v
 - Standards: <ID> <official name> (<where it comes from>); …  — the attack's CVE, CWE, CAPEC and ATT&CK entries, each checked at its source (references/standards.md); or none — <why, e.g. protocol capture, not an attack>
 - Method: <the documented source the generator follows: catalogue entry and section, advisory or write-up> → <what this lab does>
 - Tool modes: <tool> = <mode> — <public source>; …; <mode> — not traced: <why>   (only when the mission names a tool; every plausible mode from its public source or documentation)
+- Tool version: <tool> = <version> (<tag or commit>)   (era-matched traces only: the tool version the dataset's capture date calls for; see *Version-pinned tools (era-matched traces)*)
+- Era: <YYYY-MM>   (the benchmark dataset's capture month, when the mission is dated to one; optional, pairs with Tool version)
 - Traces: <file name> — <tool mode it covers, when the brief has Tool modes>: <what must be visible in it>; [rule <N>: <its condition and threshold, e.g. >20 A-ASSOCIATE-RQ in 5 s>; fires | stays silent]   (one line per trace; as many as the task needs; the rule part when the consumer named a rule)
 - Generator: <crafted | lab> — <why, from the table below>
 - Server/client: <images or implementations used, with versions>   (lab only)
@@ -92,6 +94,15 @@ An IoC-keyed rule takes the fake-WAN lab row even when a crafted trace could car
 Crafted traces are **synthetic**: the provenance says so, the hand-off report repeats it, and so must every report downstream that uses them.
 
 The brief's `Standards:` and `Method:` lines (`references/standards.md` → *The method*) shape the generator either way: a CVE pins the victim to an affected version (the NVD record's configurations or the vendor advisory), and the generator follows the documented steps the `Method:` line names (a CAPEC execution flow, an advisory's triggering request), with any departure said on that line.
+
+## Version-pinned tools (era-matched traces)
+
+Benchmarks are often years old, and tools change their wire format: a rule tuned on today's traffic can miss the form a 2017 dataset carries (montimage-projects/security-rule-generator#90 — the Metasploit Python Meterpreter stage was plain source in 4.14/4.15 and is base64+zlib today). When the traces are for a dated dataset, match the tool to the dataset's era instead of running today's version.
+
+- **Pick the version from the capture date.** Read the dataset's capture date (e.g. CIC-IDS2017 was captured in July 2017) and choose the tool version current then. Record it on the brief's `Tool version:` line (`<tool> = <version> (<tag or commit>)`) and the month on `Era:`. A caller that names a version or era uses it as given.
+- **Pin the image from source at that tag.** Build the generator image from the tagged source on a digest-pinned base, fetched by checksum, exactly as *Source-built tool images* describes (`references/lab-authoring.md`): `FROM <base>:<tag>@sha256:…` and `ADD --checksum=sha256:… https://…/archive/<commit>.tar.gz /src/`, with `org.opencontainers.image.revision` / `.version` labels. The pin, not a live build, is what makes the image reproducible; a 2017 language/toolchain that will not compile on a modern host is noted under Uncertainty rather than worked around.
+- **Reproduce the era's wire format, not a weapon.** The trace needs the bytes a detector keys on for that era (the plain-source stage, the length-prefix framing), never a working exploit, reverse shell or runnable payload (`references/safety.md` rule 2). The reference lab `metasploit-stage-4x` shows the pattern: a pinned Metasploit 4.15.0 source image, a stage-transfer-only exchange, and `expect.json` filters that assert the version marker.
+- **Provenance carries the version.** The `Tool version:` and `Era:` lines are recorded in each trace's provenance (`tool_version`, `era`) and shown in its document, so a downstream reader knows which era the trace matches. `verify` asserts the version-specific marker through an ordinary `expect.json` filter (e.g. plain-source Python, not base64+zlib).
 
 ## Expectations
 
