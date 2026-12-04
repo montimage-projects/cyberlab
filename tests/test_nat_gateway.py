@@ -45,16 +45,27 @@ def expectations():
     return json.loads(read("expect.json"))
 
 
-def compose_services():
-    """{service: {"networks": {net: ipv4}, "network_mode", "env": {k: v}, "cap_add", "init"}} read from
-    docker-compose.yml's text (no YAML library in the repo): enough for the topology checks."""
-    text = read("docker-compose.yml")
+def unset_default(value):
+    """A compose ${VAR:-default} reference resolved to its default, as an unset variable would."""
+    return re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", value)
+
+
+def compose_services(path=None):
+    """{service: {"networks": {net: ipv4}, "network_mode", "env": {k: v}, "cap_add", "init", "image"}} read
+    from a lab's docker-compose.yml text (no YAML library in the repo; default: this lab's): enough for the
+    topology checks."""
+    if path is None:
+        text = read("docker-compose.yml")
+    else:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
     body = text.split("\nservices:\n", 1)[1]
     chunks = re.split(r"^  ([a-z0-9-]+):\n", body, flags=re.M)[1:]
     services = {}
     anchors = {}
     for name, chunk in zip(chunks[::2], chunks[1::2]):
-        nets = dict(re.findall(r"(\w+): \{ ipv4_address: ([\d.]+) \}", chunk))
+        nets = {n: unset_default(a) for n, a in
+                re.findall(r"(\w+):(?: \{|\n\s+) ?ipv4_address: (\$\{\w+:-[\d.]+\}|[\d.]+)", chunk)}
         mode = re.search(r'network_mode: "([^"]+)"', chunk)
         env = {}
         m = re.search(r"environment:(?: &(\w+))?\n((?:      .*\n)+)", chunk)
@@ -65,14 +76,19 @@ def compose_services():
                 if merge:
                     env.update(anchors[merge.group(1)])
                     continue
-                k, _, v = line.strip().partition(": ")
-                env[k] = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", v.strip('"'))
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                k, _, v = line[2:].partition("=") if line.startswith("- ") else line.partition(": ")
+                env[k] = unset_default(v.strip('"'))
             if m.group(1):
                 anchors[m.group(1)] = dict(env)
         elif ref:
             env = dict(anchors[ref.group(1)])
         caps = re.search(r"cap_add: \[([^\]]*)\]", chunk)
+        image = re.search(r"^    image: (\S+)", chunk, flags=re.M)
         services[name] = {"networks": nets, "network_mode": mode.group(1) if mode else None, "env": env,
+                          "image": unset_default(image.group(1)) if image else None,
                           "cap_add": [c.strip() for c in caps.group(1).split(",")] if caps else [],
                           "init": "init: true" in chunk}
     return services
@@ -364,6 +380,20 @@ class RouterDryRun(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertIn("usage", p.stderr)
 
+    def test_an_unknown_second_argument_is_a_usage_error_not_a_live_run(self):
+        # a typo such as --dryrun must not fall through to installing real rules
+        with tempfile.TemporaryDirectory() as tmp:
+            flag = os.path.join(tmp, "ip_forward")
+            with open(flag, "w") as fh:
+                fh.write("1\n")
+            for cmd in ("gateway", "hosts"):
+                for arg in ("--dryrun", "-n", "dry-run", "--DRY-RUN"):
+                    with self.subTest(cmd=cmd, arg=arg):
+                        p = router(cmd, arg, env={"IP_FORWARD_FILE": flag})
+                        self.assertEqual(p.returncode, 2)
+                        self.assertIn("usage: router.sh gateway|hosts [--dry-run]", p.stderr)
+                        self.assertEqual(p.stdout, "")
+
     def test_gateway_refuses_to_start_unless_ip_forward_is_1(self):   # C5
         with tempfile.TemporaryDirectory() as tmp:
             flag = os.path.join(tmp, "ip_forward")
@@ -497,6 +527,67 @@ def nat_prov(mode, **router_env):
     services["router"]["environment"] = dict(services["router"]["environment"], **router_env)
     return {"origin": "lab capture", "services": services,
             "addresses": {"router": {"ipv4": GW_IN}, "victim": {"ipv4": VICTIM}}}
+
+
+def lab_prov(lab):
+    """A provenance block built from a lab's docker-compose.yml the way cmd_provenance records it (services
+    with image, network_mode, environment and pinned ipv4_address), plus its `nat` key when nat_summary
+    returns one."""
+    services, addresses = {}, {}
+    for name, svc in compose_services(os.path.join(LABS, lab, "docker-compose.yml")).items():
+        entry = {"image": svc["image"], "network_mode": svc["network_mode"], "environment": svc["env"]}
+        entry = {k: v for k, v in entry.items() if v}
+        pinned = trace_doc.pinned_of({"networks": {n: {"ipv4_address": a} for n, a in svc["networks"].items()}})
+        if pinned:
+            entry["ipv4_address"] = pinned
+            if isinstance(pinned, str):
+                addresses[name] = {"ipv4": pinned}
+        services[name] = entry
+    prov = {"origin": "lab capture", "services": services, "addresses": addresses}
+    nat = trace_doc.nat_summary(prov)
+    if nat:
+        prov["nat"] = nat
+    return prov
+
+
+def other_labs():
+    return [lab for lab in sorted(os.listdir(LABS))
+            if lab != "nat-gateway" and os.path.isfile(os.path.join(LABS, lab, "docker-compose.yml"))]
+
+
+class NonNatLabs(unittest.TestCase):
+    MISSION = {"goal": "", "fields": {}, "traces": {}, "log": []}
+
+    def test_the_compose_loader_finds_the_nat_gateway_itself(self):
+        # positive control: the same loader on this lab yields a NAT block, so None below is meaningful
+        prov = lab_prov("nat-gateway")
+        self.assertEqual(prov["services"]["router"]["ipv4_address"], [GW_OUT, GW_IN])
+        self.assertEqual(prov["nat"]["gateway"], {"service": "router", "inside": GW_IN, "outside": GW_OUT})
+
+    def test_every_other_lab_template_gets_no_nat_block(self):
+        labs = other_labs()
+        self.assertGreaterEqual(len(labs), 10)
+        pinned_somewhere = 0
+        for lab in labs:
+            with self.subTest(lab=lab):
+                prov = lab_prov(lab)
+                self.assertTrue(prov["services"], lab)
+                pinned_somewhere += bool(trace_doc.pinned_addresses(prov))
+                self.assertIsNone(trace_doc.nat_summary(prov))
+                self.assertNotIn("nat", prov)
+        self.assertGreaterEqual(pinned_somewhere, 5)   # the loader reads pinned addresses, not just names
+
+    def test_a_non_nat_lab_document_has_no_address_translation_section(self):
+        prov = lab_prov("ddos-multi-source")
+        victim = prov["services"]["victim"]["ipv4_address"]
+        attackers = [s["ipv4_address"] for n, s in prov["services"].items() if n.startswith("attacker-")]
+        self.assertEqual(len(attackers), 10)
+        rows = [row(i, a, victim, "SYN") for i, a in enumerate(attackers)] + [row(20, victim, attackers[0])]
+        who = trace_doc.who_is_who("attack.pcap", prov, {"roles": {}}, self.MISSION, rows)
+        self.assertIsNone(who["nat"])
+        text = "\n".join(trace_doc.who_section(who))
+        self.assertNotIn("Address translation", text)
+        self.assertNotIn("NAT gateway", text)
 
 
 class NatProvenance(unittest.TestCase):

@@ -182,8 +182,13 @@ hosts() {
 }
 
 cmd=${1:-}
-[ "${2:-}" = "--dry-run" ] && DRY=1
 [ $# -le 2 ] || die "usage: router.sh gateway|hosts [--dry-run]"
+# any other second argument (a typo such as --dryrun) must not fall through to installing real rules
+case "${2:-}" in
+  "") ;;
+  --dry-run) DRY=1;;
+  *) die "usage: router.sh gateway|hosts [--dry-run]";;
+esac
 case "$cmd" in
   gateway) load; gateway;;
   hosts) load; hosts;;

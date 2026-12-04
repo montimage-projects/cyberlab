@@ -42,7 +42,7 @@ The router needs `net.ipv4.ip_forward = 1`. A container cannot set it (`/proc/sy
 | `INSIDE_HOSTS` (1-20) | 20 | attack-scan: distinct `ip.dst` `min`/`max`, SYN `min` 5×INSIDE_HOSTS, the SYN/ACK and RST/ACK distinct `ip.src` `min`, and the `.67`-`.86` range filter |
 | `PACE` (seconds between attempts or probes) | 0.2 | none |
 
-`INSIDE_HOSTS` is capped at 20 because the inside hosts sit between the victim (`.66`) and the SNAT pool (`.87`) in the inside `/27`; `router.sh` rejects a larger value. More hosts need a larger inside subnet and new addresses in `docker-compose.yml` and `expect.json`.
+`INSIDE_HOSTS` is capped at 20 because the inside hosts sit between the victim (`.66`) and the SNAT pool (`.87`) in the fixed inside `/27`: the victim plus 20 hosts make 21 inside hosts; `router.sh` rejects a larger value. To grow it, widen the inside subnet (moving `SNAT_POOL_FIRST` past the new hosts), keep the matching scan aliases free in the outside subnet, and update the addresses in `docker-compose.yml` and the thresholds in `expect.json`.
 
 ## attack.pcap
 
