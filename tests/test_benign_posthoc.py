@@ -110,15 +110,18 @@ class PostHocReport(unittest.TestCase):
         section = section.split("\n## ", 1)[0]
         self.assertIn("**Post-hoc, like the first pass, and designed after it.**", section)
         self.assertIn("with the first-pass results in view", section)
-        self.assertIn("nothing in the variant changed after the replay", section)
+        self.assertIn("No parameter, script or expectation of the variant changed after the replay", section)
         self.assertIn("No internet-scan variant was built", section)
         first = {l[1] for l in replay_lines("results.tsv")}
         second = {l[1] for l in replay_lines("results-pass2.tsv")}
-        self.assertEqual(second, {"tls-retry-reset-nat"})
-        self.assertFalse(first & second, "a second-pass trace must not be mixed into the first pass")
+        self.assertNotIn("tls-retry-reset-nat", first, "a second-pass trace must not be mixed into the first pass")
+        self.assertEqual(second, first | {"tls-retry-reset-nat"})
+        same = [l for l in replay_lines("results-pass2.tsv") if l[1] in first]
+        self.assertEqual(same, replay_lines("results.tsv"), "the re-run must reproduce every first-pass row")
         rows = report_rows(section)
         for (engine, trace, sid), alerts in replay_counts(("results-pass2.tsv",)).items():
-            self.assertEqual(rows[(trace, engine.capitalize(), sid)][0], alerts)
+            if trace == "tls-retry-reset-nat":
+                self.assertEqual(rows[(trace, engine.capitalize(), sid)][0], alerts)
         self.assertIn("Second-pass variant (designed after the first replay)", read(MECHANISM))
 
     def test_committed_traces_match_their_hashes(self):

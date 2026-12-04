@@ -7,7 +7,7 @@
 #   The checkout must contain examples/2026-12-02-attack-us26/evidence/replay/{snort,suricata}.rules
 #   (security-rule-generator PR #104, commit f5d3212). Out dir defaults to ./out (git-ignored).
 #   TRACES (env) picks the traces to replay; the default is the seven first-pass traces. The second
-#   post-hoc pass ran TRACES=tls-retry-reset-nat (README.md, *Second post-hoc pass*).
+#   post-hoc pass ran all eight, the seven plus tls-retry-reset-nat (README.md, *Second post-hoc pass*).
 # Writes <out>/<engine>/<trace>/ (engine logs, alerts) and prints one TSV line per
 # (engine, trace, gid:sid, alerts), plus "<engine> <trace> - 0" when a trace raised no alert.
 set -euo pipefail
