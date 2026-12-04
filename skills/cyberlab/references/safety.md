@@ -99,8 +99,12 @@ live-payload capture records `"live_payload": true`, and `out/REMOTE-ONLY.txt` l
 every capture so the host can confirm what must not leave it.
 
 The reference lab is `assets/labs/msf-live-session/` (Metasploit `python/meterpreter/reverse_tcp`:
-stage transfer, live TLV session and shell I/O). It needs the pinned Metasploit image from issue #59
-(`CYBERLAB_MSF_IMAGE`); the Windows Meterpreter half depends on issue #54 (a Windows payload cannot
+stage transfer, live TLV session and shell I/O). Its operator image is the lab's own:
+`msf-image/Dockerfile` builds from the official `metasploitframework/metasploit-framework:6.5.14`
+image pinned by digest, clears the upstream entrypoint (which adds a user and calls `su-exec`) and
+removes the file capabilities on `ruby` and `nmap`, so it runs read-only with every capability
+dropped and gains nothing. That image has not yet been built or run under this checklist; the first
+live run on an approved host is what checks it. The Windows Meterpreter half depends on issue #54 (a Windows payload cannot
 execute in a Linux container). **This threat model and checklist are to be reviewed before a
 live-payload lab is run or merged.**
 

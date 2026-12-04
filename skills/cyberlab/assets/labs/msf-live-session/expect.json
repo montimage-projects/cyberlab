@@ -7,7 +7,7 @@
       {"filter": "tcp.len > 0 && tcp.dstport != 4444 && tcp.srcport != 4444", "max": 0, "claim": "on this capture (the generator's internal namespace) no TCP data segment uses any port other than 4444: all observed data is the reverse_tcp session"},
       {"filter": "tcp.len > 0 && tcp.port == 4444", "min": 10, "claim": "live Meterpreter TLV session and shell I/O, not only the stage (many data segments)"},
       {"filter": "tcp.len > 0 && tcp.dstport == 4444", "min": 8, "claim": "the running payload answers the operator: victim->handler data segments (TLV responses, shell output, the download). The stage flows handler->victim and the Python stager sends no data, so a stage-only trace fails this"},
-      {"filter": "tcp.len > 400 && tcp.dstport == 4444", "min": 1, "claim": "at least one larger victim->handler segment, the marker of real post-exploitation data (shell command output or the downloaded file) rather than only the small sysinfo/getuid/getpid replies. The 400-byte floor is an estimate to be tuned against the first live trace once the Metasploit image lands (issue #68)"}
+      {"filter": "tcp.len > 400 && tcp.dstport == 4444", "min": 1, "claim": "at least one larger victim->handler segment, the marker of real post-exploitation data (shell command output or the downloaded file) rather than only the small sysinfo/getuid/getpid replies. The 400-byte floor is an estimate to be tuned against the first live trace once the lab's operator image (msf-image/) has been built and run on a live-payload-approved host"}
     ]
   }
 }

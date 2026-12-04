@@ -1,8 +1,8 @@
 """Static contract of the msf-live-session live-payload reference lab (issue #58).
 
 Run from the repo root: python3 -m unittest discover -s tests
-The live run needs the Metasploit image (issue #59) and a live-payload-approved host, so it is not
-exercised here. These cases pin the lab's shape: the opt-in markers, the hardened compose, and that
+The live run needs the lab's operator image (msf-image/Dockerfile, the official Metasploit Framework
+image pinned by tag and digest) built on a live-payload-approved host, so it is not exercised here. These cases pin the lab's shape: the opt-in markers, the hardened compose, and that
 its resolved compose model passes the isolation policy under --runner --live-payload."""
 import json
 import os
@@ -24,7 +24,8 @@ MODEL = {
                          "internal": True,
                          "driver_opts": {"com.docker.network.bridge.inhibit_ipv4": "true"}}},
     "services": {
-        "generator": {"image": "cyberlab/metasploit:local", "networks": {"lab": None},
+        "generator": {"build": {"context": "/abs/lab/msf-image", "dockerfile": "Dockerfile"},
+                      "platform": "linux/amd64", "networks": {"lab": None},
                       "read_only": True, "cap_drop": ["ALL"],
                       "security_opt": ["no-new-privileges:true"],
                       "pids_limit": 512, "mem_limit": "1g", "cpus": "1.5", "tmpfs": ["/tmp", "/msf"],
@@ -125,6 +126,18 @@ class MsfLiveSession(unittest.TestCase):
                     break
             return "\n".join(out)
 
+        # (c) the image source of each payload service must match: the generator builds the lab's
+        # own msf-image/, the victim pulls its image (review #70: no external Metasploit image).
+        gen = service_block("generator")
+        m = re.search(r"^\s*build:\s*\./([^\s#]+)", gen, re.M)
+        self.assertIsNotNone(m, "generator does not build the lab's own image")
+        self.assertEqual("/abs/lab/" + m.group(1), MODEL["services"]["generator"]["build"]["context"])
+        self.assertNotIn("image:", gen)
+        m = re.search(r"^\s*platform:\s*([^\s#]+)", gen, re.M)
+        self.assertEqual(m and m.group(1), MODEL["services"]["generator"]["platform"])
+        m = re.search(r"^\s*image:\s*([^\s#]+)", service_block("victim"), re.M)
+        self.assertEqual(m and m.group(1), MODEL["services"]["victim"]["image"])
+
         for name in ("generator", "victim"):
             blk = service_block(name)
             svc = MODEL["services"][name]
@@ -133,6 +146,22 @@ class MsfLiveSession(unittest.TestCase):
                 self.assertIsNotNone(m, f"{name} has no {key} in docker-compose.yml")
                 self.assertEqual(m.group(1), str(svc[key]).strip('"'),
                                  f"{name}.{key} drifted between compose and MODEL")
+
+    def test_operator_image_is_self_contained_and_pinned(self):
+        """The lab builds its own operator image from the official Metasploit Framework image, pinned
+        by tag AND digest; it never depends on an image another issue was to build (review #70)."""
+        df = self._read(os.path.join("msf-image", "Dockerfile"))
+        froms = [ln for ln in df.splitlines() if ln.startswith("FROM ")]
+        self.assertEqual(len(froms), 1, froms)
+        self.assertRegex(froms[0], r"metasploitframework/metasploit-framework:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
+        self.assertIn("ENTRYPOINT []", df)            # upstream's adduser/su-exec entrypoint is cleared
+        self.assertIn("setcap -r", df)                # file caps would make exec fail under cap_drop ALL
+        self.assertIn("HOME=/msf", df)                # ~/.msf4 lands on the /msf tmpfs
+        for name in ("docker-compose.yml", "mission.md", "mechanism.md", "expect.json",
+                     os.path.join("payload", "README.md")):
+            text = self._read(name)
+            for stale in ("cyberlab/metasploit:local", "CYBERLAB_MSF_IMAGE", "issue #59", "#68"):
+                self.assertNotIn(stale, text, f"{name} still names {stale}")
 
     def test_operator_scripts_drive_a_fixed_sequence(self):
         self.assertIn("multi/handler", self._read("operator.rc"))
