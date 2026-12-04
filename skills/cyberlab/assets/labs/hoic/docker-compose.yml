@@ -1,0 +1,32 @@
+# summary: clean-room reimplementation of HOIC's documented booster-style multi-threaded HTTP flood (NOT the real tool) against an nginx victim
+# Run: cyberlab run <lab> http ; cyberlab run <lab> benign
+# This runs NONE of the real HOIC binary: HOIC is a closed-source RealBasic Windows GUI tool with no
+# auditable/pinnable source. This is a Python reimplementation of its documented booster-script wire
+# behaviour (randomized User-Agent/Referer/URL rotation across many concurrent GETs), honestly marked
+# as a reimplementation (mission.md Method:). Every image is pinned by @sha256 digest.
+# Set CYBERLAB_PROJECT_SUFFIX=issue54-hoic for parallel test runs.
+name: cyberlab-${CYBERLAB_PROJECT_SUFFIX:-hoic}
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 198.51.100.0/27 } ] }   # RFC 5737 TEST-NET stand-in range
+services:
+  victim:
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    networks: { lab: { ipv4_address: 198.51.100.2 } }
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-http}.pcap tcp port 80 or icmp
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-http}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    networks: { lab: { ipv4_address: 198.51.100.3 } }
+    depends_on:
+      victim: { condition: service_started }
+      capture: { condition: service_healthy }
+    volumes: ["./hoic_reimpl.py:/lab/hoic_reimpl.py:ro"]
+    command: python /lab/hoic_reimpl.py victim ${MODE:-http}

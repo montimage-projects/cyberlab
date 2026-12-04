@@ -1,0 +1,64 @@
+{
+  "max_frames": 20000,
+  "traces": {
+    "http.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.2",
+        "min": 120,
+        "claim": "a booster-style HTTP GET flood of at least 120 requests to the victim"
+      },
+      {
+        "filter": "http.request",
+        "distinct": "http.user_agent",
+        "min": 8,
+        "claim": "HOIC booster signature: many distinct User-Agents are rotated (not a single-client flood)"
+      },
+      {
+        "filter": "http.request",
+        "distinct": "http.referer",
+        "min": 6,
+        "claim": "HOIC booster signature: many distinct Referers are rotated"
+      },
+      {
+        "filter": "http.request",
+        "distinct": "http.request.uri",
+        "min": 30,
+        "claim": "HOIC booster signature: the request path/URL is randomized across many values"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.2",
+        "min": 120,
+        "claim": "the victim nginx answers the flood with HTTP 200"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source outside the lab /27 (isolated, no egress)"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "http.request && ip.dst==198.51.100.2",
+        "min": 1,
+        "claim": "the benign client sends a few ordinary HTTP GETs"
+      },
+      {
+        "filter": "http.request",
+        "distinct": "http.user_agent",
+        "max": 1,
+        "claim": "benign traffic uses a single User-Agent, not the booster rotation"
+      },
+      {
+        "filter": "http.request",
+        "distinct": "http.request.uri",
+        "max": 2,
+        "claim": "benign traffic hits one path, not randomized URLs"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.0/27)",
+        "max": 0,
+        "claim": "no source outside the lab /27"
+      }
+    ]
+  }
+}
