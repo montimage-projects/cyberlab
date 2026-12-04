@@ -45,7 +45,9 @@ VOL_KEYS = {"name", "labels", "driver"}
 SVC_KEYS = {"image", "build", "command", "entrypoint", "environment", "working_dir", "user",
             "depends_on", "healthcheck", "labels", "hostname", "expose", "tmpfs", "read_only",
             "init", "stop_grace_period", "stop_signal", "platform", "pull_policy", "stdin_open",
-            "tty", "cap_add", "cap_drop", "networks", "network_mode", "volumes", "restart"}
+            "tty", "cap_add", "cap_drop", "networks", "network_mode", "volumes", "restart",
+            # live-payload hardening knobs (always allowed; required only under --live-payload)
+            "security_opt", "mem_limit", "pids_limit", "cpus", "shm_size"}
 BUILD_KEYS = {"context", "dockerfile", "args", "target"}
 MOUNT_KEYS = {"type", "source", "target", "read_only", "bind", "volume", "tmpfs"}
 NET_OPT_KEYS = {"aliases", "ipv4_address", "ipv6_address"}
@@ -264,10 +266,45 @@ def check_runner(services, tools_image, r):
         r.ok("runner services generator, capture (tcpdump in the tools image)")
 
 
+def check_live_payload(name, svc, r):
+    """Hardening checklist a live-payload service (one that runs a working payload) must meet, on
+    top of the base policy. references/safety.md, "Live-payload mode". The capture sidecar shares a
+    lab service's network namespace and only runs tcpdump in the tools image, so it is exempt."""
+    where = f"live-payload {name}"
+    before = r.failed
+    if svc.get("read_only") is not True:
+        r.fail(where, "is not read_only, so a payload can write the container filesystem",
+               "set read_only: true and give any writable path as tmpfs")
+    caps = {str(c).upper().removeprefix("CAP_") for c in (svc.get("cap_drop") or [])}
+    if "ALL" not in caps:
+        r.fail(where, "does not cap_drop ALL", "set cap_drop: [ALL]")
+    if svc.get("cap_add"):
+        r.fail(where, f"adds capabilities {svc.get('cap_add')} a live-payload service must not have",
+               "remove cap_add from a live-payload service")
+    opts = [str(o).replace(":", "=", 1) for o in (svc.get("security_opt") or [])]
+    if "no-new-privileges=true" not in opts:
+        r.fail(where, "does not set no-new-privileges", 'add security_opt: ["no-new-privileges:true"]')
+    if "seccomp=unconfined" in opts:
+        r.fail(where, "runs seccomp=unconfined, so the kernel syscall filter is off",
+               "drop seccomp=unconfined; let the engine apply its default seccomp profile, or pin one")
+    if not svc.get("pids_limit"):
+        r.fail(where, "sets no pids_limit, so a fork bomb in the payload is unbounded", "set pids_limit: <N>")
+    if not svc.get("mem_limit"):
+        r.fail(where, "sets no mem_limit", "set mem_limit: <size, e.g. 512m>")
+    if not svc.get("cpus"):
+        r.fail(where, "sets no cpus bound", "set cpus: <fraction, e.g. 1.0>")
+    if not svc.get("tmpfs"):
+        r.warn(where, "declares no tmpfs; a read_only payload container usually needs a writable tmpfs for /tmp")
+    if r.failed == before:
+        r.ok(where + " hardened (read_only, cap_drop ALL, no-new-privileges, seccomp on, pids/mem/cpu limits)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--lab-dir", action="append", required=True, help="absolute lab directory (repeat for an alias)")
     ap.add_argument("--runner", action="store_true", help="also check the generator/capture contract")
+    ap.add_argument("--live-payload", action="store_true",
+                    help="also require the hardening checklist for a lab that runs a working payload")
     ap.add_argument("--tools-image", default="", help="image the capture service must use")
     ap.add_argument("--lab-mount", default="", help="path where the lab directory is mounted inside this container")
     ap.add_argument("--config", help="read the compose JSON from this file instead of stdin")
@@ -341,6 +378,12 @@ def main():
             r.warn(f"service {s}", f"image {img} is not pinned to a tag or digest")
     if a.runner:
         check_runner(services, a.tools_image, r)
+    if a.live_payload:
+        confined = [s for s, spec in services.items()
+                    if not str((spec or {}).get("network_mode") or "").startswith("service:")]
+        r.lines.append("--- live-payload hardening (references/safety.md): every network is already internal with inhibit_ipv4, so no route out and no DNS")
+        for s in confined:
+            check_live_payload(s, services.get(s) or {}, r)
 
     print("\n".join(r.lines))
     if r.failed:

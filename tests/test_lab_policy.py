@@ -147,5 +147,93 @@ class Rejected(unittest.TestCase):
         self.assertFail(lab(pool(subnet="203.0.113.0/24"), driver_opts={}), f"{INHIBIT} is not \"true\"")
 
 
+def check_live(cfg):
+    """As check(), with --live-payload so the hardening checklist runs."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(cfg, f)
+    try:
+        p = subprocess.run([sys.executable, SCRIPT, "--lab-dir", "/abs/lab", "--config", f.name,
+                            "--live-payload"], capture_output=True, text=True)
+    finally:
+        os.unlink(f.name)
+    return p.returncode, p.stdout + p.stderr
+
+
+HARD = {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
+        "pids_limit": 200, "mem_limit": "512m", "cpus": "1.0", "tmpfs": ["/tmp"],
+        "networks": {"lab": None}}
+
+
+def live_lab(victim=None, generator=None, capture=True):
+    """A hardened live-payload model: victim + generator carry HARD; an optional capture sidecar
+    (tools image, shares the victim namespace) is exempt from the checklist."""
+    cfg = copy.deepcopy(BASE)
+    cfg["services"]["victim"] = copy.deepcopy(victim if victim is not None else {**HARD, "image": "cyberlab-msf-victim:local"})
+    cfg["services"]["generator"] = copy.deepcopy(generator if generator is not None else {**HARD, "image": "cyberlab/metasploit:local"})
+    if capture:
+        cfg["services"]["capture"] = {"image": "cyberlab/tools:local", "network_mode": "service:victim",
+                                      "command": "tcpdump -w /cap/attack.pcap"}
+    return cfg
+
+
+class LivePayload(unittest.TestCase):
+    def assertLivePass(self, cfg, *needles):
+        rc, out = check_live(cfg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("RESULT PASS", out)
+        for n in needles:
+            self.assertIn(n, out)
+        return out
+
+    def assertLiveFail(self, cfg, *needles):
+        rc, out = check_live(cfg)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("RESULT FAIL", out)
+        for n in needles:
+            self.assertIn(n, out)
+        return out
+
+    def test_fully_hardened_lab_passes(self):
+        out = self.assertLivePass(live_lab())
+        self.assertIn("live-payload victim hardened", out)
+        self.assertIn("live-payload generator hardened", out)
+
+    def test_capture_sidecar_is_exempt(self):
+        """The capture service shares the victim namespace and need not carry the checklist."""
+        self.assertLivePass(live_lab())  # capture is unhardened but exempt
+
+    def test_default_lab_is_rejected_under_live_payload(self):
+        """The ordinary BASE model (no hardening) must not run a live payload."""
+        self.assertLiveFail(BASE, "is not read_only", "does not cap_drop ALL", "sets no pids_limit")
+
+    def test_each_missing_control_fails(self):
+        cases = {
+            "read_only": ("is not read_only", {"read_only": False}),
+            "cap_drop": ("does not cap_drop ALL", {"cap_drop": []}),
+            "no-new-privileges": ("does not set no-new-privileges", {"security_opt": []}),
+            "pids_limit": ("sets no pids_limit", {"pids_limit": 0}),
+            "mem_limit": ("sets no mem_limit", {"mem_limit": ""}),
+            "cpus": ("sets no cpus bound", {"cpus": ""}),
+        }
+        for label, (needle, override) in cases.items():
+            with self.subTest(control=label):
+                self.assertLiveFail(live_lab(victim={**HARD, "image": "v", **override}), needle)
+
+    def test_seccomp_unconfined_is_rejected(self):
+        self.assertLiveFail(live_lab(victim={**HARD, "image": "v",
+                                             "security_opt": ["no-new-privileges:true", "seccomp=unconfined"]}),
+                            "runs seccomp=unconfined")
+
+    def test_cap_add_is_rejected(self):
+        self.assertLiveFail(live_lab(victim={**HARD, "image": "v", "cap_add": ["NET_RAW"]}),
+                            "must not have")
+
+    def test_hardening_keys_allowed_without_live_payload(self):
+        """The hardening keys are allowed in the normal policy too (no --live-payload)."""
+        rc, out = check(live_lab(capture=False))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("RESULT PASS", out)
+
+
 if __name__ == "__main__":
     unittest.main()

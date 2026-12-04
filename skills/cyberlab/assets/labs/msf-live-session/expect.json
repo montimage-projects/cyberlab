@@ -1,0 +1,11 @@
+{
+  "max_frames": 20000,
+  "traces": {
+    "session.pcap": [
+      {"filter": "tcp.port == 4444", "min": 1, "endpoints": 2, "claim": "the reverse_tcp session reaches the operator on 4444, both directions"},
+      {"filter": "tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.dstport == 4444", "min": 1, "claim": "the victim initiates the reverse connection (stage transfer begins)"},
+      {"filter": "tcp.len > 100000 && tcp.dstport != 4444", "max": 0, "claim": "no large transfer leaves the lab (there is no route out)"},
+      {"filter": "tcp.len > 0 && tcp.port == 4444", "min": 10, "claim": "live Meterpreter TLV session and shell I/O, not only the stage (many data segments)"}
+    ]
+  }
+}

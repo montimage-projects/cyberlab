@@ -1,0 +1,10 @@
+This lab opts in to live-payload mode (references/safety.md, "Live-payload mode").
+
+The victim here runs a WORKING payload. The presence of this file records the per-mission opt-in;
+'cyberlab run <lab> session --live-payload' also requires the per-run --live-payload flag. Without
+this file the run is refused; with it, a plain 'cyberlab run' is refused too, so the default never
+runs the payload.
+
+Before you run it, review the threat model and isolation checklist in references/safety.md. Run on a
+disposable host (ideally a throwaway VM, or with a hardened runtime: cyberlab doctor). The captures
+stay on this host: only out/REMOTE-ONLY.txt (hashes) and the trace documents are copied out.
