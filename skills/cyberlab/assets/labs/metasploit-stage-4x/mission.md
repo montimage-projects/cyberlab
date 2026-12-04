@@ -11,7 +11,7 @@
 - Traces: python-stage.pcap — the 4.15.0 Python Meterpreter stage sent as plain Python source, length-prefixed over TCP 4444 [version marker: plain source, not base64+zlib]
 - Traces: windows-stage.pcap — the 4.15.0 Windows x86 stage sent length-prefixed over TCP 4444 [version marker: length-prefixed reverse_tcp staging framing]
 - Traces: benign.pcap — an ordinary request/response on TCP 4444 that carries no stage marker, so a staging rule stays silent on it
-- Generator: lab — the real stage framing and the plain-source-vs-base64 byte form need a real TCP session from the pinned 4.15.0 handler, which a crafted trace cannot evidence
+- Generator: lab — the real stage framing and the plain-source-vs-base64 byte form need a real TCP session from a handler that writes the 4.15.0 framing, which a crafted trace cannot evidence
 - Server/client: plain-Ruby 4.15.0 reverse_tcp handler emulator on ruby:2.4.1-slim@sha256:61f83980 (handler-image/; the pinned 4.15.0 source archive is attested by checksum, never unpacked, built or run); target first-stage stub emulator on python:3.12-slim
 - Destination: skills/cyberlab/assets/labs/metasploit-stage-4x (reference lab shipped with the skill)
 - Out of scope: running Metasploit itself, any working Meterpreter / reverse shell / runnable shellcode, staging over TLS or other transports, attacking any non-lab host, and compiling the 2017 Ruby/gem toolchain (the image attests the pinned source; it is not built from it)

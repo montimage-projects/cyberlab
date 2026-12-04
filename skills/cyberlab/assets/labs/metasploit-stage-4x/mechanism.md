@@ -26,7 +26,7 @@ flowchart LR
   handler -- "len + PLAIN Python source stage" --> target
 ```
 
-The handler sends the length-prefixed Python Meterpreter stage as **plain Python source** (the 2017 form): the bytes on the wire contain readable Python (`import`, assignments) and the marker `metasploit-4.15.0-python-meterpreter-stage`, not a base64+zlib blob. The target reads the full length-prefixed stage and exits; it is never executed.
+The handler sends the length-prefixed Python Meterpreter stage as **plain Python source** (the 2017 form): the bytes on the wire contain readable Python, including the config constants `meterpreter_loader.rb` patches in as text (`TRY_TO_FORK = True`), and the marker `metasploit-4.15.0-python-meterpreter-stage`, not a base64+zlib blob (`expect.json` also requires no `zlib` or `b64decode` on the wire; a bare `import` would match the modern wrapper too). The target reads the full length-prefixed stage and exits; it is never executed.
 
 ## windows-stage.pcap
 
