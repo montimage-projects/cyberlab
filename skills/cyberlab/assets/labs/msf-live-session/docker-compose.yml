@@ -43,7 +43,14 @@ services:
     depends_on:
       generator: { condition: service_started }
       capture: { condition: service_healthy }
-    command: ["sh", "-c", "sleep 4; exec python3 /lab/payload/stager.py"]
+    # The Python stager is one-shot: if the handler is not listening yet it raises OSError and
+    # exits. On a native amd64 host the handler is up in a few seconds, but under emulation
+    # (arm64) msfconsole takes ~2 min to start the handler, so a single attempt loses the race.
+    # Retry until the session connects and runs to completion (the operator closes it, so the
+    # stager exits 0), or give up after the window. This keeps the default (one attempt lands
+    # immediately on amd64) while making the live run reliable under emulation.
+    # $$ keeps the literal $ out of compose's own variable interpolation (passed through to sh).
+    command: ["sh", "-c", "i=0; while [ $$i -lt 150 ]; do python3 /lab/payload/stager.py && exit 0; i=$$((i+1)); sleep 2; done; echo 'stager never reached the handler' >&2; exit 1"]
   capture:     # tcpdump in the tools image, sharing the operator's network namespace
     image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
     network_mode: "service:generator"
