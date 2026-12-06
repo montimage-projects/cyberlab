@@ -75,6 +75,10 @@ class ProfileError(Exception):
 # --------------------------------------------------------------------------- profile names
 
 
+class ProfileSkip(Exception):
+    """The profile does not apply to this trace (checksum-bad on a trace with no TCP/UDP): reported, not failed."""
+
+
 def parse_profile(spec):
     """'checksum-bad+pcapng' -> {"checksum_bad": True, "pcapng": True, "snaplen": None, "ts_ns": False}."""
     opts = {"checksum_bad": False, "pcapng": False, "snaplen": None, "ts_ns": False}
@@ -211,6 +215,16 @@ def bad_checksum(linktype, frame, orig_len):
     return frame[:at] + struct.pack("!H", bad) + frame[at + 2:], name
 
 
+def carries_l4(linktype, frame):
+    """True when the frame is IPv4/IPv6 carrying TCP or UDP (whole or cut)."""
+    off, ver = ip_offset(linktype, frame)
+    if ver == 4 and len(frame) >= off + 10:
+        return frame[off + 9] in (6, 17)
+    if ver == 6 and len(frame) >= off + 7:
+        return frame[off + 6] in (6, 17)
+    return False
+
+
 # --------------------------------------------------------------------------- write
 
 
@@ -286,7 +300,10 @@ def apply_profile(src, dst_dir, stem, spec):
             whole_bad += 1
         out.append((ts, data, orig))
     if opts["checksum_bad"] and not (changed["tcp"] or changed["udp"]):
-        raise ProfileError(f"{src}: checksum-bad found no whole TCP or UDP segment to rewrite", 2)
+        if any(carries_l4(linktype, data) for _ts, data, _orig in frames):
+            raise ProfileError(f"{src}: checksum-bad found no whole TCP or UDP segment to rewrite", 2)
+        # an ARP-only or ICMP-only trace (e.g. an nmap -sn sweep) has nothing this profile changes
+        raise ProfileSkip(f"no TCP/UDP to rewrite: {os.path.basename(src)} holds no whole TCP or UDP segment")
     snaplen = opts["snaplen"] or 65535
     snaplen = max(snaplen, max(len(d) for _, d, _ in out))
     os.makedirs(dst_dir, exist_ok=True)
@@ -389,13 +406,17 @@ def main(argv=None):
     except ProfileError as e:
         print(f"Error: {e}", file=sys.stderr)
         return e.code
-    failed = 0
+    failed = skipped = 0
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for spec in specs:
         dst_dir = os.path.join(a.lab, "out", "profiles", spec)
         for t in traces:
             try:
                 rec, dst = apply_profile(os.path.join(a.lab, "out", t), dst_dir, t[:-5], spec)
+            except ProfileSkip as e:
+                print(f"SKIP {spec} {t}: {e}")
+                skipped += 1
+                continue
             except ProfileError as e:
                 print(f"FAIL {spec} {t}: {e}")
                 failed += 1
@@ -411,7 +432,8 @@ def main(argv=None):
             for n in notes:
                 print(f"  {n}")
             failed += 0 if ok else 1
-    print(f"RESULT {'PASS' if failed == 0 else 'FAIL'} capture profiles ({failed} failed)")
+    print(f"RESULT {'PASS' if failed == 0 else 'FAIL'} capture profiles ({failed} failed"
+          + (f", {skipped} skipped: profile not applicable" if skipped else "") + ")")
     return 0 if failed == 0 else 2
 
 

@@ -28,7 +28,7 @@ $S/cyberlab profile --list
 
 - Source: `out/<trace>.pcap`. A trace is profiled only when the sha256 in its `out/<trace>.provenance.json` matches the file and every check of it in `out/verify.json` passed. Run `verify` first; regenerate a trace that changed.
 - Output: `out/profiles/<profile>/<trace>.pcap` (or `.pcapng`) and `out/profiles/<profile>/<trace>.profile.json`. The record holds the source trace with its sha256, origin and verify result, the profile, what changed (`tcp`/`udp` checksums rewritten, frames `truncated`), the output's sha256, and the cross-checks. The same source gives the same bytes on any host.
-- Checks: in the tools image, `capinfos` must read back the same number of frames, and for `checksum-bad` `tshark -o tcp.check_checksum:TRUE -o udp.check_checksum:TRUE` must flag exactly the rewritten frames that are still whole. Each check prints `PASS` or `FAIL`, then `RESULT PASS capture profiles`.
+- Checks: in the tools image, `capinfos` must read back the same number of frames, and for `checksum-bad` `tshark -o tcp.check_checksum:TRUE -o udp.check_checksum:TRUE` must flag exactly the rewritten frames that are still whole. Each check prints `PASS` or `FAIL`, then `RESULT PASS capture profiles`. A trace with no TCP or UDP segment at all (an ARP-only `nmap -sn` sweep, ICMP only) prints `SKIP checksum-bad <trace>: no TCP/UDP to rewrite`: the profile does not apply, nothing is written for it, and the result still passes (a trace whose TCP/UDP frames were all cut by the capture still fails).
 - The original traces, `expect.json`, `verify` and the trace documents do not change. `verify` does not check profiled traces: profiles break the checksums, and cut frames on purpose. Their evidence is the `.profile.json` record.
 
 ## Per engine
