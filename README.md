@@ -224,6 +224,7 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 | `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat, dns-cdn, rdp-tls, tls-nosni, http-exe-download | the shared benign scenario library: 6 one-byte keep-alives each ACKed, 18 SYN → RST/ACK on a closed :443, 71 GETs over 6 connections, 10 DNS answers, 3 RDP and 3 SMB IPC$ sessions, 9 scan probes from internet sources, 90 SYN → RST/ACK on :443 from 5 home devices behind one NAT address, CDN-style answers of 8 rotating 60 s A records (BIND), RDP over TLS with no SNI and a certificate without SAN (xrdp + rdesktop), SNI-less TLS 1.2 to an appliance UI, and two plain-HTTP executable downloads (inert MZ stubs) |
 | `dns` | dns-fastflux, dns-benign | BIND 9 fast flux: 15 answers of 5 A records with TTL 30 rotating every 2 s, vs normal-TTL lookups (from US26 batch 3) |
 | `c2-http` | faketls, tls-benign | C2 reimplementations with source-cited fidelity entries: FakeTLS byte-faithful to its source (random ServerHello fields, fixed-length fake handshake records, inert RC4 shell) vs real TLS 1.2 (from US26 batch 3) |
+| `smtp-delivery` | internal-phish, phish-attachment, email-enum, email-bomb, benign-mail | SMTP against a real Postfix server: a spear-phishing link, an inert macro-doc attachment, 10 RCPT-TO recipient probes read through the 250/550 oracle (a Metasploit `smtp_enum` reimplementation with source-cited fidelity), a 100-message flood, vs one benign mail (from US26 batch 3) |
 
 ## Safety
 
@@ -386,7 +387,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── capture_profile.py  capture profiles: bad checksums, pcapng, snap length, ns timestamps
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
 │   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, capture profiles, safety
-│   ├── assets/labs/            23 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session, dns, c2-http
+│   ├── assets/labs/            24 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session, dns, c2-http
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals
 │   └── docs/README.md          catalog page for the skill

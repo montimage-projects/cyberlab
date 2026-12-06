@@ -18,7 +18,8 @@ sys.path.insert(0, os.path.join(SKILL, "scripts"))
 import trace_doc  # noqa: E402
 import verify  # noqa: E402
 
-TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign")}
+TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign"),
+             "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail")}
 TEST_NET = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
 
 
@@ -119,6 +120,29 @@ class Batch3Templates(unittest.TestCase):
                                capture_output=True, text=True, timeout=10)
             self.assertNotEqual(p.returncode, 0)
             self.assertIn("unknown mode", p.stderr)
+
+    def test_smtp_enum_reimplementation_fidelity_and_inert(self):
+        exp = json.loads(read("smtp-delivery", "expect.json"))
+        self.assertEqual(exp["reimplementation"]["traces"], ["email-enum.pcap"])
+        self.assertIn("rapid7/metasploit-framework", exp["reimplementation"]["tool"])
+        entries = exp["fidelity"]["email-enum.pcap"]
+        self.assertGreaterEqual(len(entries), 8)
+        for e in entries:
+            self.assertEqual(verify.fidelity_problems(e), [], e)
+            self.assertIn("/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/", e["source_url"])
+        # email-enum asserts no DATA is sent (enumeration only)
+        checks = {(e.get("field"), e["filter"]): e["check"] for e in entries}
+        self.assertEqual(checks[(None, 'smtp.req.command == "DATA"')], "absent")
+        self.assertEqual(checks[(None, 'smtp.req.command == "HELO"')], "present")
+        # the enumeration client executes nothing
+        enum = read("smtp-delivery", "client-image", "smtp_enum.py")
+        for bad in ("subprocess", "os.system", "os.popen", "pty.spawn"):
+            self.assertNotIn(bad, enum)
+        # unknown mode fails, never falls back
+        p = subprocess.run(["bash", os.path.join(LABS, "smtp-delivery", "client-image", "run.sh"), "victim", "bogus"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("unknown mode", p.stderr)
 
     def test_dns_rotation_and_unknown_mode(self):
         entry = read("dns", "server-image", "entrypoint.sh")
