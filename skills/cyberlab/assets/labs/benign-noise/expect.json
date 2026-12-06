@@ -351,6 +351,237 @@
         "max": 0,
         "claim": "no source address outside the lab /27 appears (isolated network; the home LAN 198.51.100.224/28 stays behind the NAT)"
       }
+    ],
+    "dns-cdn.pcap": [
+      {
+        "filter": "dns.flags.response==0 && dns.qry.type==1 && ip.src==198.51.100.163 && udp.dstport==53",
+        "min": 6,
+        "claim": "each of the 3 CDN names is resolved twice (A), once and again after its TTL has expired"
+      },
+      {
+        "filter": "dns.flags.response==0 && dns.qry.type==28 && ip.src==198.51.100.163",
+        "min": 6,
+        "claim": "an AAAA query before every A query (RFC 8305 section 3)"
+      },
+      {
+        "filter": "dns.flags.response==0",
+        "distinct": "dns.qry.name",
+        "min": 3,
+        "claim": "3 distinct CDN names"
+      },
+      {
+        "filter": "dns.flags.response==1 && dns.flags.rcode==0 && dns.count.answers==8 && ip.src==198.51.100.162",
+        "min": 6,
+        "claim": "every A answer carries CDN_RECORDS=8 A records, the most a Route 53 multivalue answer returns"
+      },
+      {
+        "filter": "dns.flags.response==1 && dns.a && dns.resp.ttl==60",
+        "min": 6,
+        "claim": "the A records carry the load balancer's TTL, CDN_TTL=60 s"
+      },
+      {
+        "filter": "dns.a && (dns.resp.ttl > 60 || dns.resp.ttl < 60)",
+        "max": 0,
+        "claim": "no A answer carries another TTL (minimal responses: no authority or additional records)"
+      },
+      {
+        "filter": "dns.flags.response==1 && dns.qry.name==\"www.shop.cdn.invalid\" && dns.a",
+        "distinct": "dns.a",
+        "min": 12,
+        "claim": "the address set rotates: the second lookup of a name returns 4 addresses the first did not, 12 distinct over 2 lookups"
+      },
+      {
+        "filter": "dns.flags.response==1 && dns.qry.name==\"api.app.cdn.invalid\" && dns.a",
+        "distinct": "dns.a",
+        "min": 12,
+        "claim": "every name rotates the same way (12 distinct addresses over 2 lookups)"
+      },
+      {
+        "filter": "dns.flags.response==1 && dns.count.answers>=5 && ip.dst==198.51.100.163",
+        "window": 120,
+        "min": 3,
+        "claim": "3 or more multi-record answers reach the workstation within 120 s (one lookup round of 3 names)"
+      },
+      {
+        "filter": "dns",
+        "min": 24,
+        "endpoints": 2,
+        "claim": "queries and answers in both directions"
+      },
+      {
+        "filter": "dns.qry.name && !(dns.qry.name matches \"\\\\.invalid$\")",
+        "max": 0,
+        "claim": "every queried name is under .invalid (safety rule 3)"
+      },
+      {
+        "filter": "dns.a && !(dns.a==203.0.113.0/24) && !(dns.a==198.51.100.162)",
+        "max": 0,
+        "claim": "every answered address is a TEST-NET-3 stand-in for a CDN edge (RFC 5737)"
+      },
+      {
+        "filter": "tcp",
+        "max": 0,
+        "claim": "the trace holds DNS only"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "rdp-tls.pcap": [
+      {
+        "filter": "cotp.type==0x0e && ip.src==198.51.100.163 && tcp.dstport==3389",
+        "min": 1,
+        "claim": "rdesktop sends an X.224 Connection Request ([MS-RDPBCGR] 2.2.1.1)"
+      },
+      {
+        "filter": "rdp.negReq.requestedProtocols",
+        "min": 1,
+        "claim": "the request carries an RDP Negotiation Request that offers TLS"
+      },
+      {
+        "filter": "cotp.type==0x0d && ip.src==198.51.100.162 && tcp.srcport==3389",
+        "min": 1,
+        "claim": "xrdp answers with an X.224 Connection Confirm"
+      },
+      {
+        "filter": "tls.handshake.type==1 && tcp.dstport==3389 && !tls.handshake.extensions_server_name",
+        "min": 1,
+        "claim": "the ClientHello carries no server_name: the client connects by address (RFC 6066 section 3) [cleartext field: ClientHello extensions]"
+      },
+      {
+        "filter": "tls.handshake.extensions_server_name",
+        "max": 0,
+        "claim": "no server_name anywhere in the trace"
+      },
+      {
+        "filter": "tls.handshake.type==2 && tls.handshake.version==0x0303 && tcp.srcport==3389",
+        "min": 1,
+        "claim": "xrdp pins TLS 1.2 (ssl_protocols=TLSv1.2) [cleartext field: ServerHello version]"
+      },
+      {
+        "filter": "tls.handshake.type==2 && tls.handshake.extensions.supported_version==0x0304",
+        "max": 0,
+        "claim": "no TLS 1.3 negotiated, so the certificate stays readable"
+      },
+      {
+        "filter": "tls.handshake.type==11 && tcp.srcport==3389 && !(x509af.extension.id==2.5.29.17)",
+        "min": 1,
+        "claim": "the server certificate has no subjectAltName extension (OID 2.5.29.17), like a host-generated RDP certificate [cleartext field: Certificate]"
+      },
+      {
+        "filter": "x509af.extension.id==2.5.29.17",
+        "max": 0,
+        "claim": "no certificate in the trace carries subjectAltName"
+      },
+      {
+        "filter": "tls.record.content_type==23 && tcp.port==3389",
+        "min": 2,
+        "endpoints": 2,
+        "claim": "the session continues encrypted in both directions [record header: content type 23]"
+      },
+      {
+        "filter": "rdp.rt_cookie contains \"mstshash=Administrator\"",
+        "min": 1,
+        "claim": "the cookie names Windows' built-in account, no credential (safety rule 5)"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "tls-nosni.pcap": [
+      {
+        "filter": "tls.handshake.type==1 && ip.src==198.51.100.163 && tcp.dstport==8443 && !tls.handshake.extensions_server_name",
+        "min": 3,
+        "claim": "3 ClientHellos to the appliance UI on 8443, none with a server_name: curl reaches it by address (RFC 6066 section 3) [cleartext field: ClientHello extensions]"
+      },
+      {
+        "filter": "tls.handshake.type==1 && tcp.dstport==8443",
+        "distinct": "tcp.stream",
+        "min": 3,
+        "claim": "one TLS connection per page (/, /login, /api/status)"
+      },
+      {
+        "filter": "tls.handshake.extensions_server_name",
+        "max": 0,
+        "claim": "no server_name anywhere in the trace"
+      },
+      {
+        "filter": "tls.handshake.type==2 && tls.handshake.version==0x0303 && tcp.srcport==8443",
+        "min": 3,
+        "claim": "the appliance pins TLS 1.2 [cleartext field: ServerHello version]"
+      },
+      {
+        "filter": "tls.handshake.type==11 && tcp.srcport==8443 && !(x509af.extension.id==2.5.29.17)",
+        "min": 3,
+        "claim": "the appliance certificate is self-signed with no subjectAltName (OID 2.5.29.17) [cleartext field: Certificate]"
+      },
+      {
+        "filter": "x509af.extension.id==2.5.29.17",
+        "max": 0,
+        "claim": "no certificate in the trace carries subjectAltName"
+      },
+      {
+        "filter": "tls.record.content_type==23 && tcp.port==8443",
+        "min": 6,
+        "endpoints": 2,
+        "claim": "each request and response travels encrypted [record header: content type 23]"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
+    ],
+    "http-exe-download.pcap": [
+      {
+        "filter": "http.request.method==\"GET\" && ip.src==198.51.100.163 && http.request.uri==\"/downloads/\"",
+        "min": 1,
+        "claim": "the browser opens the vendor download page first"
+      },
+      {
+        "filter": "http.request.method==\"GET\" && ip.src==198.51.100.163 && http.request.uri matches \"\\\\.exe$\"",
+        "min": 2,
+        "claim": "then downloads the installer and the update (.exe) over plain HTTP"
+      },
+      {
+        "filter": "http.request && http.user_agent contains \"Chrome/120.0.0.0\" && http.accept_language",
+        "min": 3,
+        "claim": "every request carries normal browser headers (Chrome on Windows User-Agent, Accept-Language)"
+      },
+      {
+        "filter": "http.request && http.referer contains \"/downloads/\"",
+        "min": 2,
+        "claim": "each download is referred by the download page"
+      },
+      {
+        "filter": "http.response.code==200 && ip.src==198.51.100.162 && http.content_type==\"application/octet-stream\"",
+        "min": 2,
+        "claim": "the server answers each download with 200 and nginx's mime type for .exe, application/octet-stream"
+      },
+      {
+        "filter": "http.response.code==200 && http.file_data[0:2]==4d:5a",
+        "min": 2,
+        "claim": "each download body starts with the DOS/PE magic MZ"
+      },
+      {
+        "filter": "http.response.code==200 && frame contains \"LAB-INERT-STUB\"",
+        "min": 2,
+        "claim": "each body is the inert stub: MZ then a text label, no PE header, no code (safety rule 2)"
+      },
+      {
+        "filter": "http.response && frame contains \"Content-Disposition: attachment\"",
+        "min": 2,
+        "claim": "each download is sent as an attachment with its file name"
+      },
+      {
+        "filter": "ip.src && !(ip.src==198.51.100.160/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears (isolated network)"
+      }
     ]
   }
 }

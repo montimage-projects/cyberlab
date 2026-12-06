@@ -1,12 +1,14 @@
-# summary: library of noisy benign scenarios (Windows keep-alives, HTTPS retries reset, browser burst, DNS, RDP, SMB, internet scan, HTTPS retries from 5 devices behind a home NAT) for false-positive tests; one mode per scenario
-# Run: cyberlab run <lab> <mode> for each mode: win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat
+# summary: library of noisy benign scenarios (Windows keep-alives, HTTPS retries reset, browser burst, DNS, RDP, SMB, internet scan, HTTPS retries from 5 devices behind a home NAT, CDN-style DNS answers, RDP over TLS, SNI-less TLS to an appliance, plain-HTTP executable download) for false-positive tests; one mode per scenario
+# Run: cyberlab run <lab> <mode> for each mode: win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat, dns-cdn, rdp-tls, tls-nosni, http-exe-download
 # HOME_NET is 198.51.100.160/28 (victim .162, generator .163); the "internet" sources internet-1..3 hold
 # .177-.179 in 198.51.100.176/28. tls-retry-reset-nat adds a home NAT router (lab side .180, home side
 # .225) and five home devices home-1..home-5 (.226-.230) on the internal home network 198.51.100.224/28;
-# the router DNATs its home address :443 to the victim and MASQUERADEs to .180 (router.sh). Every mode
-# starts the router and waits for it to be healthy, so every mode needs its image build, NET_ADMIN and
-# net.ipv4.ip_forward=1 inherited from Docker's host (router.sh checks it and fails closed); the home
-# devices start in every mode and send nothing outside tls-retry-reset-nat.
+# the router DNATs its home address :443 to the victim and MASQUERADEs to .180 (router.sh). Services are
+# gated by compose profiles (cyberlab run sets COMPOSE_PROFILES=<mode>): the eight first-pass modes start
+# every service they started before (responders, internet sources, router, home devices; the router needs
+# NET_ADMIN and net.ipv4.ip_forward=1 inherited from Docker's host, router.sh checks it and fails closed),
+# and the four real-tool modes (dns-cdn, rdp-tls, tls-nosni, http-exe-download, issue #77) start only
+# victim, capture, generator and, except http-exe-download, the real-tool servers in the victim's namespace.
 # Addresses and expect.json filters assume these subnets: run one
 # benign-noise lab at a time. Every knob default below is cited in mechanism.md (knob table) and comes
 # from an OS, browser or protocol source, never from an evaluation capture; expect.json is pinned to
@@ -33,39 +35,59 @@ services:
   # responders: DNS, SMB and RDP servers in the victim's network namespace (same address); :443 stays closed
   responders:
     image: python:3.12-slim
+    profiles: &first_pass [win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat]
     network_mode: "service:victim"
     depends_on:
       victim: { condition: service_started }
     volumes: ["./benign_noise.py:/lab/benign_noise.py:ro"]
     command: python /lab/benign_noise.py serve 198.51.100.162
     healthcheck: { test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3389), 1).close()"], interval: 1s, retries: 30 }
+  # servers: real servers in the victim's network namespace (same address) for the real-tool modes:
+  # BIND 9 with a rotating CDN-style zone (dns-cdn), xrdp with TLS security (rdp-tls) and an nginx
+  # appliance UI on TLS 1.2 :8443 (tls-nosni); certificates without subjectAltName made at image build
+  servers:
+    build: ./servers-image
+    profiles: [dns-cdn, rdp-tls, tls-nosni]
+    network_mode: "service:victim"
+    depends_on:
+      victim: { condition: service_started }
+    environment:
+      CDN_TTL: "${CDN_TTL:-60}"
+      CDN_RECORDS: "${CDN_RECORDS:-8}"
+    command: sh /lab/servers.sh ${MODE:-dns-cdn}
+    healthcheck: { test: ["CMD", "test", "-f", "/tmp/servers-ready"], interval: 1s, retries: 60 }
   capture:
     image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
     network_mode: "service:victim"
     command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-win-keepalive}.pcap tcp or udp port 53 or icmp
     healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-win-keepalive}.pcap"], interval: 1s, retries: 30 }
-  # generator: the HOME_NET workstation; sends the client scenarios, and in rdp/smb/internet-scan only waits
+  # generator: the HOME_NET workstation; sends the client scenarios, and in rdp/smb/internet-scan only waits.
+  # Built on python:3.12-slim-bookworm (pinned) with dig, rdesktop, Xvfb and curl for the real-tool modes.
   generator:
-    image: python:3.12-slim
+    build: ./generator-image
     networks: { lab: { ipv4_address: 198.51.100.163 } }
     cap_add: [NET_RAW]   # win-keepalive reads its own segments and injects the one-byte probe
     depends_on:
       victim: { condition: service_started }
       capture: { condition: service_healthy }
-      responders: { condition: service_healthy }
-      router: { condition: service_healthy }
+      responders: { condition: service_healthy, required: false }   # not started in the real-tool modes
+      router: { condition: service_healthy, required: false }       # tls-retry-reset-nat and the other first-pass modes
+      servers: { condition: service_healthy, required: false }      # dns-cdn, rdp-tls, tls-nosni
     environment:
       KEEPALIVE_SECONDS: "${KEEPALIVE_SECONDS:-45}"
       POOL_CONNECTIONS: "${POOL_CONNECTIONS:-6}"
       PAGE_REQUESTS: "${PAGE_REQUESTS:-71}"
       SYN_RETRIES: "${SYN_RETRIES:-2}"
       SYN_RETRY_SECONDS: "${SYN_RETRY_SECONDS:-3}"
+      CDN_TTL: "${CDN_TTL:-60}"
+      CDN_RECORDS: "${CDN_RECORDS:-8}"
     volumes:
       - ./benign_noise.py:/lab/benign_noise.py:ro
       - coord:/coord
     command: python /lab/benign_noise.py client ${MODE:-win-keepalive} 198.51.100.162
   internet-1:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { lab: { ipv4_address: 198.51.100.177 } }
     depends_on:
       victim: { condition: service_started }
@@ -79,6 +101,7 @@ services:
     command: python /lab/benign_noise.py internet ${MODE:-win-keepalive} 198.51.100.162 internet-1
   internet-2:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { lab: { ipv4_address: 198.51.100.178 } }
     depends_on:
       victim: { condition: service_started }
@@ -92,6 +115,7 @@ services:
     command: python /lab/benign_noise.py internet ${MODE:-win-keepalive} 198.51.100.162 internet-2
   internet-3:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { lab: { ipv4_address: 198.51.100.179 } }
     depends_on:
       victim: { condition: service_started }
@@ -106,6 +130,7 @@ services:
   # router: the home NAT router (tls-retry-reset-nat); the only service on both networks
   router:
     build: ./router-image
+    profiles: *first_pass
     init: true
     cap_add: [NET_ADMIN]
     networks:
@@ -121,6 +146,7 @@ services:
     healthcheck: { test: ["CMD", "test", "-f", "/tmp/nat-ready"], interval: 1s, retries: 30 }
   home-1:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { home: { ipv4_address: 198.51.100.226 } }
     depends_on: &home_ready
       router: { condition: service_healthy }
@@ -136,6 +162,7 @@ services:
     command: python /lab/benign_noise.py home ${MODE:-win-keepalive} 198.51.100.225 home-1
   home-2:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { home: { ipv4_address: 198.51.100.227 } }
     depends_on: *home_ready
     environment: *home_knobs
@@ -145,6 +172,7 @@ services:
     command: python /lab/benign_noise.py home ${MODE:-win-keepalive} 198.51.100.225 home-2
   home-3:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { home: { ipv4_address: 198.51.100.228 } }
     depends_on: *home_ready
     environment: *home_knobs
@@ -154,6 +182,7 @@ services:
     command: python /lab/benign_noise.py home ${MODE:-win-keepalive} 198.51.100.225 home-3
   home-4:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { home: { ipv4_address: 198.51.100.229 } }
     depends_on: *home_ready
     environment: *home_knobs
@@ -163,6 +192,7 @@ services:
     command: python /lab/benign_noise.py home ${MODE:-win-keepalive} 198.51.100.225 home-4
   home-5:
     image: python:3.12-slim
+    profiles: *first_pass
     networks: { home: { ipv4_address: 198.51.100.230 } }
     depends_on: *home_ready
     environment: *home_knobs

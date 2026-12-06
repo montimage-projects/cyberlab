@@ -27,8 +27,10 @@ HOME_NET = ipaddress.ip_network("198.51.100.160/28")
 INTERNET = ipaddress.ip_network("198.51.100.176/28")
 VICTIM, WORKSTATION = "198.51.100.162", "198.51.100.163"
 SOURCES = {"internet-1": "198.51.100.177", "internet-2": "198.51.100.178", "internet-3": "198.51.100.179"}
-MODES = ("win-keepalive", "tls-retry-reset", "browser-cdn-burst", "dns", "rdp", "smb", "internet-scan",
-         "tls-retry-reset-nat")
+FIRST_PASS = ("win-keepalive", "tls-retry-reset", "browser-cdn-burst", "dns", "rdp", "smb", "internet-scan",
+              "tls-retry-reset-nat")
+REAL_TOOL = ("dns-cdn", "rdp-tls", "tls-nosni", "http-exe-download")
+MODES = FIRST_PASS + REAL_TOOL
 HOME_LAN = ipaddress.ip_network("198.51.100.224/28")
 ROUTER_WAN, ROUTER_HOME = "198.51.100.180", "198.51.100.225"
 HOME = {"home-%d" % i: "198.51.100.%d" % (225 + i) for i in range(1, 6)}
@@ -76,10 +78,12 @@ def resolved_compose(mode):
     started = {"condition": "service_started"}
     healthy = {"condition": "service_healthy"}
     defaults = compose_defaults()
+    first = {"profiles": list(FIRST_PASS)}
+    optional = lambda cond: dict(cond, required=False)
     services = {
         "victim": {"image": "nginx:1.27-alpine", "networks": net(VICTIM),
                    "volumes": [bind("nginx.conf", "/etc/nginx/conf.d/default.conf")]},
-        "responders": {"image": "python:3.12-slim", "network_mode": "service:victim",
+        "responders": {"image": "python:3.12-slim", "network_mode": "service:victim", **first,
                        "depends_on": {"victim": started},
                        "volumes": [bind("benign_noise.py", "/lab/benign_noise.py")],
                        "command": ["python", "/lab/benign_noise.py", "serve", VICTIM],
@@ -87,23 +91,31 @@ def resolved_compose(mode):
         "capture": {"image": "cyberlab/tools:local", "network_mode": "service:victim",
                     "command": ["tcpdump", "-Z", "root", "-i", "eth0", "-B", "32768", "--immediate-mode", "-U",
                                 "-w", "/cap/%s.pcap" % mode, "tcp", "or", "udp", "port", "53", "or", "icmp"]},
-        "generator": {"image": "python:3.12-slim", "networks": net(WORKSTATION), "cap_add": ["NET_RAW"],
-                      "depends_on": {"victim": started, "capture": healthy, "responders": healthy,
-                                     "router": healthy},
+        "generator": {"build": {"context": os.path.join(LAB, "generator-image"), "dockerfile": "Dockerfile"},
+                      "networks": net(WORKSTATION), "cap_add": ["NET_RAW"],
+                      "depends_on": {"victim": started, "capture": healthy, "responders": optional(healthy),
+                                     "router": optional(healthy), "servers": optional(healthy)},
                       "environment": ["%s=%s" % (k, defaults[k]) for k in
                                       ("KEEPALIVE_SECONDS", "POOL_CONNECTIONS", "PAGE_REQUESTS",
-                                       "SYN_RETRIES", "SYN_RETRY_SECONDS")],
+                                       "SYN_RETRIES", "SYN_RETRY_SECONDS", "CDN_TTL", "CDN_RECORDS")],
                       "volumes": [bind("benign_noise.py", "/lab/benign_noise.py"), coord],
                       "command": ["python", "/lab/benign_noise.py", "client", mode, VICTIM]},
     }
+    services["servers"] = {"build": {"context": os.path.join(LAB, "servers-image"), "dockerfile": "Dockerfile"},
+                           "profiles": ["dns-cdn", "rdp-tls", "tls-nosni"], "network_mode": "service:victim",
+                           "depends_on": {"victim": started},
+                           "environment": ["CDN_TTL=" + defaults["CDN_TTL"], "CDN_RECORDS=" + defaults["CDN_RECORDS"]],
+                           "command": ["sh", "/lab/servers.sh", mode],
+                           "healthcheck": {"test": ["CMD", "test", "-f", "/tmp/servers-ready"], "interval": "1s",
+                                           "retries": 60}}
     for source, ip in SOURCES.items():
-        services[source] = {"image": "python:3.12-slim", "networks": net(ip),
+        services[source] = {"image": "python:3.12-slim", "networks": net(ip), **first,
                             "depends_on": {"victim": started, "capture": healthy, "responders": healthy},
                             "environment": ["SCAN_PORTS=" + defaults["SCAN_PORTS"]],
                             "volumes": [bind("benign_noise.py", "/lab/benign_noise.py"), coord],
                             "command": ["python", "/lab/benign_noise.py", "internet", mode, VICTIM, source]}
     services["router"] = {"build": {"context": os.path.join(LAB, "router-image"), "dockerfile": "Dockerfile"},
-                          "init": True, "cap_add": ["NET_ADMIN"],
+                          **first, "init": True, "cap_add": ["NET_ADMIN"],
                           "networks": {"lab": {"ipv4_address": ROUTER_WAN}, "home": {"ipv4_address": ROUTER_HOME}},
                           "environment": ["SERVER_ALIAS=" + ROUTER_HOME, "WAN_ADDR=" + ROUTER_WAN,
                                           "VICTIM=" + VICTIM, "SERVER_PORT=443"],
@@ -112,12 +124,18 @@ def resolved_compose(mode):
                           "healthcheck": {"test": ["CMD", "test", "-f", "/tmp/nat-ready"], "interval": "1s",
                                           "retries": 30}}
     for device, ip in HOME.items():
-        services[device] = {"image": "python:3.12-slim", "networks": {"home": {"ipv4_address": ip}},
+        services[device] = {"image": "python:3.12-slim", "networks": {"home": {"ipv4_address": ip}}, **first,
                             "depends_on": {"router": healthy, "capture": healthy, "responders": healthy},
                             "environment": ["%s=%s" % (k, defaults[k]) for k in
                                             ("POOL_CONNECTIONS", "SYN_RETRIES", "SYN_RETRY_SECONDS")],
                             "volumes": [bind("benign_noise.py", "/lab/benign_noise.py"), coord],
                             "command": ["python", "/lab/benign_noise.py", "home", mode, ROUTER_HOME, device]}
+    # docker compose config with COMPOSE_PROFILES=<mode> keeps only the services enabled in that mode
+    services = {k: v for k, v in services.items() if "profiles" not in v or mode in v["profiles"]}
+    for svc in services.values():
+        svc["depends_on"] = {k: v for k, v in svc.get("depends_on", {}).items() if k in services} or None
+        if svc["depends_on"] is None:
+            del svc["depends_on"]
     internal = lambda subnet: {"driver": "bridge", "internal": True, "driver_opts": {INHIBIT: "true"},
                                "ipam": {"config": [{"subnet": subnet}]}}
     return {"name": name,
@@ -167,7 +185,7 @@ class IsolationPolicy(unittest.TestCase):
         self.assertIn("subnet: " + SUBNET, compose)
         for forbidden in ("ports:", "privileged:", "network_mode: host", "sysctls:", "mac_address"):
             self.assertNotIn(forbidden, compose)
-        self.assertEqual(compose.count('network_mode: "service:victim"'), 2)   # capture and responders
+        self.assertEqual(compose.count('network_mode: "service:victim"'), 3)   # capture, responders, servers
         self.assertIn("cap_add: [NET_RAW]", compose)
 
 
@@ -284,7 +302,9 @@ class KnobCitations(unittest.TestCase):
                                  "pool": int(defaults["POOL_CONNECTIONS"]),
                                  "page_requests": int(defaults["PAGE_REQUESTS"]),
                                  "syn_retries": int(defaults["SYN_RETRIES"]),
-                                 "syn_retry_seconds": int(defaults["SYN_RETRY_SECONDS"])})
+                                 "syn_retry_seconds": int(defaults["SYN_RETRY_SECONDS"]),
+                                 "cdn_ttl": int(defaults["CDN_TTL"]),
+                                 "cdn_records": int(defaults["CDN_RECORDS"])})
         self.assertEqual(",".join(map(str, ports)), defaults["SCAN_PORTS"])
 
 
@@ -653,7 +673,8 @@ class SkillContract(unittest.TestCase):
     def test_lab_authoring_lists_the_template_and_how_to_attach(self):
         doc = read("references/lab-authoring.md", SKILL)
         self.assertRegex(doc, r"(?m)^\| `benign-noise` \| win-keepalive, tls-retry-reset, browser-cdn-burst, "
-                              r"dns, rdp, smb, internet-scan, tls-retry-reset-nat \|")
+                              r"dns, rdp, smb, internet-scan, tls-retry-reset-nat, dns-cdn, rdp-tls, tls-nosni, "
+                              r"http-exe-download \|")
         self.assertIn("## Attaching benign scenarios", doc)
         self.assertIn("198.51.100.160/28", doc)
 
@@ -664,6 +685,237 @@ class SkillContract(unittest.TestCase):
         text = " ".join(hits[0]["expectations"])
         self.assertIn("excluded", text)
         self.assertIn("post-hoc", text)
+
+
+def active_services(mode):
+    """The compose services that start in a mode: no profiles, or a profiles list naming the mode."""
+    text = read("docker-compose.yml")
+    body = text.split("\nservices:\n", 1)[1]
+    anchors, active = {}, []
+    for block in re.split(r"(?m)^  (?=[a-z0-9-]+:\n)", body)[1:]:
+        name = block.split(":", 1)[0]
+        m = re.search(r"(?m)^    profiles: (?:&(\w+) )?(\*\w+|\[[^\]]*\])", block)
+        if not m:
+            active.append(name)
+            continue
+        value = m.group(2)
+        modes = anchors[value[1:]] if value.startswith("*") else [x.strip() for x in value[1:-1].split(",")]
+        if m.group(1):
+            anchors[m.group(1)] = modes
+        if mode in modes:
+            active.append(name)
+    return active
+
+
+class ProfileGating(unittest.TestCase):
+    """Issue #77: the real-tool modes start at most 4 containers; the first-pass modes start what they did."""
+
+    def test_real_tool_modes_start_four_containers_or_fewer(self):
+        for mode in REAL_TOOL:
+            with self.subTest(mode=mode):
+                active = active_services(mode)
+                self.assertLessEqual(len(active), 4, active)
+                for svc in ("victim", "capture", "generator"):
+                    self.assertIn(svc, active)
+                self.assertEqual("servers" in active, mode != "http-exe-download")
+                self.assertNotIn("responders", active)
+
+    def test_first_pass_modes_keep_every_service_they_had(self):
+        before = ["victim", "responders", "capture", "generator", "internet-1", "internet-2", "internet-3",
+                  "router"] + list(HOME)
+        for mode in FIRST_PASS:
+            with self.subTest(mode=mode):
+                active = active_services(mode)
+                self.assertEqual(sorted(active), sorted(before))
+
+    def test_optional_dependencies_are_marked_not_required(self):
+        gen = read("docker-compose.yml").split("\n  generator:\n", 1)[1].split("\n  internet-1:", 1)[0]
+        for dep in ("responders", "router", "servers"):
+            self.assertRegex(gen, r"%s: \{ condition: service_healthy, required: false \}" % dep)
+
+    def test_the_runner_exports_the_mode_as_the_compose_profile(self):
+        cli = read(os.path.join(SCRIPTS, "cyberlab"), base="/")
+        self.assertIn('COMPOSE_PROFILES="$mode"', cli)
+        self.assertIn('COMPOSE_PROFILES="$m"', cli)
+        self.assertIn("docker compose --profile '*' down", cli)
+
+    def test_the_policy_allows_profiles(self):
+        cfg = resolved_compose("dns-cdn")
+        self.assertEqual(sorted(cfg["services"]), ["capture", "generator", "servers", "victim"])
+        self.assertEqual(cfg["services"]["servers"]["profiles"], ["dns-cdn", "rdp-tls", "tls-nosni"])
+        p = run_policy(cfg)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+
+class RealToolScenarios(unittest.TestCase):
+    """Issue #77: dns-cdn, rdp-tls, tls-nosni and http-exe-download drive real clients."""
+
+    def knobs(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            return noise.client_knobs()
+
+    def test_dig_answers_are_parsed_into_addresses(self):
+        out = ("; <<>> DiG 9.18 <<>> @198.51.100.162 www.shop.cdn.invalid A\n;; ->>HEADER<<- opcode: QUERY, "
+               "status: NOERROR, id: 1\n\nwww.shop.cdn.invalid.\t60\tIN\tA\t203.0.113.32\n"
+               "www.shop.cdn.invalid.\t60\tIN\tA\t203.0.113.33\n")
+        with mock.patch.object(noise, "run_tool", return_value=out):
+            self.assertEqual(noise.dig_lookup(VICTIM, "www.shop.cdn.invalid", "A"), ["203.0.113.32", "203.0.113.33"])
+        with mock.patch.object(noise, "run_tool", return_value=";; status: NXDOMAIN"):
+            with self.assertRaises(RuntimeError):
+                noise.dig_lookup(VICTIM, "x.cdn.invalid", "A")
+
+    def test_dns_cdn_resolves_each_name_twice_one_ttl_apart(self):
+        calls = []
+
+        def fake(server, name, qtype):
+            calls.append((name, qtype))
+            return ["203.0.113.%d" % i for i in range(8)] if qtype == "A" else []
+
+        with mock.patch.object(noise, "dig_lookup", side_effect=fake), \
+             mock.patch.object(noise.time, "sleep") as slept, mock.patch("sys.stdout"):
+            noise.dns_cdn(VICTIM, self.knobs())
+        self.assertEqual(len(calls), 2 * len(noise.CDN_NAMES) * 2)
+        self.assertEqual(calls[:2], [(noise.CDN_NAMES[0], "AAAA"), (noise.CDN_NAMES[0], "A")])
+        slept.assert_called_once_with(60 + 1)
+
+    def test_dns_cdn_fails_on_a_wrong_record_count(self):
+        with mock.patch.object(noise, "dig_lookup", return_value=["203.0.113.1"]), \
+             mock.patch.object(noise.time, "sleep"):
+            with self.assertRaises(RuntimeError):
+                noise.dns_cdn(VICTIM, self.knobs())
+
+    def test_rdp_tls_runs_rdesktop_by_address_and_accepts_the_timeout(self):
+        with mock.patch.object(noise, "run_tool", return_value="") as run, mock.patch("sys.stdout"):
+            noise.rdp_tls(VICTIM, self.knobs())
+        argv, kw = run.call_args[0][0], run.call_args[1]
+        self.assertIn("rdesktop", argv)
+        self.assertEqual(argv[-1], VICTIM)
+        self.assertEqual(argv[argv.index("-u") + 1], "Administrator")
+        self.assertNotIn("-p", argv)   # no password (safety rule 5)
+        self.assertEqual(kw["accept"], (0, 124))
+
+    def test_tls_nosni_reaches_the_appliance_by_address(self):
+        with mock.patch.object(noise, "run_tool", return_value="200") as run:
+            noise.tls_nosni(VICTIM, self.knobs())
+        urls = [c[0][0][-1] for c in run.call_args_list]
+        self.assertEqual(urls, ["https://%s:8443%s" % (VICTIM, p) for p in noise.APPLIANCE_PATHS])
+        self.assertTrue(all("-k" in c[0][0] for c in run.call_args_list))
+
+    def test_http_exe_download_sends_browser_headers_and_referer(self):
+        with mock.patch.object(noise, "run_tool", return_value="200") as run:
+            noise.http_exe_download(VICTIM, self.knobs())
+        argvs = [c[0][0] for c in run.call_args_list]
+        self.assertEqual([a[-1] for a in argvs], ["http://%s%s" % (VICTIM, p)
+                                                    for p in (noise.DOWNLOAD_PAGE,) + noise.DOWNLOADS])
+        for argv in argvs:
+            self.assertTrue(any(x.startswith("User-Agent: Mozilla/5.0 (Windows NT 10.0") for x in argv))
+        self.assertTrue(all(any(x.startswith("Referer: ") for x in a) for a in argvs[1:]))
+        self.assertFalse(any(x.startswith("Referer: ") for x in argvs[0]))
+
+    def test_a_tool_failure_fails_the_scenario(self):
+        with mock.patch.object(noise, "run_tool", return_value="404"):
+            with self.assertRaises(RuntimeError):
+                noise.tls_nosni(VICTIM, self.knobs())
+
+    def test_bad_cdn_knobs_raise(self):
+        for env in ({"CDN_TTL": "0"}, {"CDN_TTL": "181"}, {"CDN_RECORDS": "17"}, {"CDN_RECORDS": "x"}):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(noise.KnobError):
+                    noise.client_knobs()
+
+
+class ServersImage(unittest.TestCase):
+    """The servers sidecar: rotating zone plan, fail-closed knobs, certificates without SAN, TLS 1.2."""
+
+    def plan(self, rnd, **env):
+        return subprocess.run(["sh", os.path.join(LAB, "servers-image", "servers.sh"), "--plan", str(rnd)],
+                              env=dict(os.environ, **env), capture_output=True, text=True)
+
+    def test_the_rotation_reaches_more_than_ten_addresses_per_name_in_two_lookups(self):
+        d = compose_defaults()
+        records = int(d["CDN_RECORDS"])
+        rounds = [self.plan(k) for k in (0, 1)]
+        for p in rounds:
+            self.assertEqual(p.returncode, 0, p.stderr)
+        for name in ("www.shop", "img.shop", "api.app"):
+            sets = [{l.split()[-1] for l in p.stdout.splitlines() if l.startswith("update add %s." % name)}
+                    for p in rounds]
+            self.assertEqual([len(s) for s in sets], [records, records])
+            self.assertEqual(len(sets[0] | sets[1]), records + records // 2)   # 12 with the defaults
+            self.assertTrue(all(a.startswith("203.0.113.") for a in sets[0] | sets[1]))
+        self.assertIn(" %s A " % d["CDN_TTL"], rounds[0].stdout)
+        self.assertTrue(rounds[0].stdout.rstrip().endswith("send"))
+
+    def test_expectations_follow_the_cdn_knobs(self):
+        d = compose_defaults()
+        records, ttl = int(d["CDN_RECORDS"]), int(d["CDN_TTL"])
+        self.assertIn("dns.count.answers==%d" % records, json.dumps(expectations()["dns-cdn.pcap"]))
+        self.assertEqual(find("dns-cdn.pcap", "dns.resp.ttl==%d" % ttl)["min"], 2 * len(noise.CDN_NAMES))
+        self.assertEqual(find("dns-cdn.pcap", "www.shop.cdn.invalid", distinct="dns.a")["min"],
+                         records + records // 2)
+
+    def test_bad_knobs_fail_closed(self):
+        for env in ({"CDN_TTL": "0"}, {"CDN_TTL": "abc"}, {"CDN_RECORDS": "99"}):
+            with self.subTest(env=env):
+                p = self.plan(0, **env)
+                self.assertEqual(p.returncode, 2)
+                self.assertEqual(p.stdout, "")
+
+    def test_certificates_have_no_san_and_tls_is_pinned_to_1_2(self):
+        df = read("servers-image/Dockerfile")
+        self.assertEqual(df.count("openssl req -x509 -newkey"), 2)
+        self.assertNotIn("subjectAltName=", df)
+        self.assertIn("ssl_protocols=TLSv1.2", df)
+        self.assertIn("ssl_protocols TLSv1.2;", read("servers-image/appliance.conf"))
+        self.assertRegex(df, r"(?m)^FROM debian:12-slim@sha256:[0-9a-f]{64}$")
+        self.assertRegex(read("generator-image/Dockerfile"), r"(?m)^FROM python:3\.12-slim-bookworm@sha256:[0-9a-f]{64}$")
+
+    def test_every_apt_package_is_pinned(self):
+        for path in ("servers-image/Dockerfile", "generator-image/Dockerfile"):
+            text = read(path)
+            pkgs = re.findall(r"(?m)^\s+((?:[a-z0-9][a-z0-9.+-]*(?:=\S+)?\s*)+)\\?$",
+                              text.split("--no-install-recommends", 1)[1].split("&&", 1)[0])
+            names = " ".join(pkgs).split()
+            self.assertTrue(names, path)
+            for pkg in names:
+                with self.subTest(path=path, pkg=pkg):
+                    self.assertIn("=", pkg)
+
+    def test_download_stubs_are_inert(self):
+        conf = read("nginx.conf")
+        bodies = re.findall(r"return 200 '(MZ[^']*)'", conf)
+        self.assertEqual(len(bodies), 2)
+        for body in bodies:
+            self.assertIn("LAB-INERT-STUB", body)
+            self.assertNotIn("PE", body.replace("PE header", ""))
+        for path in noise.DOWNLOADS + (noise.DOWNLOAD_PAGE,):
+            self.assertIn("location = %s " % path, conf)
+
+
+class RuleClassTags(unittest.TestCase):
+    """Issue #77 AC3: the scenario table documents the rule-class tags."""
+
+    def test_tags_are_in_the_scenario_table(self):
+        ref = read("references/mission.md", SKILL)
+        section = re.search(r"## Benign scenario library\n(?P<body>.*?)\n## ", ref, re.S).group("body")
+        tags = dict(re.findall(r"(?m)^\| `([a-z-]+)` \| [^|]+ \| ([^|]+) \|$", section))
+        self.assertEqual(sorted(tags), sorted(MODES))
+        self.assertIn("`dns-heuristic`", tags["dns-cdn"])
+        self.assertIn("`tls-heuristic`", tags["rdp-tls"])
+        self.assertIn("`tls-heuristic`", tags["tls-nosni"])
+        self.assertIn("`file-download-policy`", tags["http-exe-download"])
+        self.assertIn("Strength: policy", section)
+        self.assertIn("Strength: presence-only", section)
+
+    def test_real_tool_variants_are_disclosed_as_post_hoc(self):
+        mech = read("mechanism.md")
+        section = mech.split("## Real-tool scenarios (third pass, designed after the batch-3 measurements)\n", 1)[1]
+        section = section.split("\n## ", 1)[0]
+        self.assertIn("post-hoc", section)
+        self.assertIn("The first-pass and second-pass scenarios and every knob default above are unchanged", section)
+        for line in read("mission.md").splitlines():
+            if any(line.startswith("- Traces: %s.pcap" % m) for m in REAL_TOOL):
+                self.assertIn("Third-pass variant (issue #77)", line)
 
 
 if __name__ == "__main__":

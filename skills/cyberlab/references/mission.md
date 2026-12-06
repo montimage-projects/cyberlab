@@ -257,21 +257,27 @@ For **baseline then deviation**, state the learning-window length T on each `Tra
 
 Tidy benign traces let a rule look silent in the lab and then false-alarm on real traffic (montimage-projects/security-rule-generator#91: TCP keep-alives on idle web connections, HTTPS retries answered by resets, internet RDP and SMB scanning). The `benign-noise` template holds the noise real networks carry, one mode per scenario, and every attack mission attaches it as its **default benign set**.
 
-- **One shared lab, reused.** The benign scenario library is its own mission: run `cyberlab new <dir> --from benign-noise` once, then `cyberlab run <dir> <mode>` for each of the eight modes. Attack missions reference its traces by path (`<dir>/out/<scenario>.pcap`, with its `.provenance.json` and the lab's `out/verify.json`); they are never copied into the attack lab, which keeps one task per lab. Reuse the lab while its traces still verify; regenerate a trace only when the template changes.
+- **One shared lab, reused.** The benign scenario library is its own mission: run `cyberlab new <dir> --from benign-noise` once, then `cyberlab run <dir> <mode>` for each of its twelve modes. Attack missions reference its traces by path (`<dir>/out/<scenario>.pcap`, with its `.provenance.json` and the lab's `out/verify.json`); they are never copied into the attack lab, which keeps one task per lab. Reuse the lab while its traces still verify; regenerate a trace only when the template changes.
 - **The mission's own benign trace stays.** `benign.pcap` from the attack lab's server is still required and still meets the *Rule thresholds* rule above. The scenario traces are extra benign evidence across protocols.
 - **Attached, by default.** Every scenario not excluded for the rule's attack class (table below) is passed to the consumer as an extra benign trace (`test_rule.sh --benign`), and the rule must raise 0 alerts on it: the point of the library is rules that stay silent on this traffic.
 - **Excluded, reported only.** A scenario whose traffic is the rule's own signal cannot gate it (a port-scan rule must fire on scan noise). Pass an excluded scenario as a reported, non-gating trace (for example `test_rule.sh --extra` where the consumer's script has it) and name it in the hand-off under Uncertainty.
 
-| Scenario | Exclude it for rules on |
-|---|---|
-| `win-keepalive` | HTTP keep-alive or slow-HTTP behaviour (slowloris-style idle connections) |
-| `tls-retry-reset` | reset bursts: port scans (T1046) and RST-based DoS |
-| `browser-cdn-burst` | HTTP floods and connection-rate limits on web servers |
-| `dns` | DNS |
-| `rdp` | RDP |
-| `smb` | SMB |
-| `internet-scan` | port and network scans (T1046) |
-| `tls-retry-reset-nat` | reset bursts: port scans (T1046) and RST-based DoS |
+| Scenario | Exclude it for rules on | Rule classes it stresses |
+|---|---|---|
+| `win-keepalive` | HTTP keep-alive or slow-HTTP behaviour (slowloris-style idle connections) | — |
+| `tls-retry-reset` | reset bursts: port scans (T1046) and RST-based DoS | — |
+| `browser-cdn-burst` | HTTP floods and connection-rate limits on web servers | — |
+| `dns` | DNS | — |
+| `rdp` | RDP | — |
+| `smb` | SMB | — |
+| `internet-scan` | port and network scans (T1046) | — |
+| `tls-retry-reset-nat` | reset bursts: port scans (T1046) and RST-based DoS | — |
+| `dns-cdn` | none: it gates DNS rules too, as the look-alike a DNS heuristic must survive | `dns-heuristic` |
+| `rdp-tls` | RDP rules whose signal is any RDP session | `tls-heuristic` |
+| `tls-nosni` | none | `tls-heuristic` |
+| `http-exe-download` | none | `file-download-policy` |
+
+**Rule-class tags.** The last column names the rule classes a scenario measures a base rate for (issue #77): `dns-heuristic` (answer-shape DNS rules such as fast flux or DGA heuristics), `tls-heuristic` (handshake-shape TLS rules: missing SNI, certificate fields) and `file-download-policy` (rules that flag a file type crossing the wire). A tagged scenario is attached as gating like any other, except to a rule of its own class whose header line reads `Strength: policy` or `Strength: presence-only`: such a rule is meant to alert on that traffic (an executable-download policy rule on an executable download), so the scenario is passed as reported, non-gating, and its alert count is the rule's base rate, named under Uncertainty. A `Strength: heuristic`, `threshold` or `signature` rule of that class must stay silent on it. The four tagged scenarios reproduce false positives US26 batch 3 measured on the evaluation set after every lab gate had passed; their parameters come from public sources (the template's `mechanism.md`), and their replay is post-hoc.
 
 Every scenario default comes from an OS, browser or protocol source cited in the template's `mechanism.md`; none is tuned on the US26/CIC-IDS2018 evaluation captures, and any re-run of the #91 rules over these traces is reported as post-hoc. The template pins its addresses (`198.51.100.160/28` as HOME_NET, the internet sources and the home router's outside address `.180` in `198.51.100.176/28`, the home LAN behind it in `198.51.100.224/28`): a consumer whose rule uses `HOME_NET`/`EXTERNAL_NET` sets `HOME_NET` to `198.51.100.160/28` when replaying them. Run one `benign-noise` lab at a time: its subnet is fixed.
 
