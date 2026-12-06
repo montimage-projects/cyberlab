@@ -211,7 +211,7 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 
 ## Templates
 
-`cyberlab templates` lists all 17; this table shows a selection with their reference runs.
+`cyberlab templates` lists all 29; this table shows a selection with their reference runs.
 
 | Template | Modes | Result on the reference run |
 |---|---|---|

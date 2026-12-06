@@ -20,6 +20,8 @@ import verify  # noqa: E402
 
 TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign", "sandcat", "sandcat-benign", "covenant", "msf-http", "regsvr32", "http-benign", "xmrig", "xmrig-benign"),
              "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail"),
+             "http-delivery": ("driveby-html-compiler", "driveby-exe-download", "webshell", "phish-link-download",
+                               "benign-browse"),
              "ftp": ("ftp-c2-download", "ftp-lateral-upload", "ftp-lateral-download", "ftp-benign"),
              "tftp": ("tftp-os-image", "tftp-os-upload", "tftp-config"),
              "snmp": ("snmp-enum", "snmp-nms", "snmp-nms-public"),
