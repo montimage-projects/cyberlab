@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(SKILL, "scripts"))
 import trace_doc  # noqa: E402
 import verify  # noqa: E402
 
-TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign"),
+TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign", "sandcat", "sandcat-benign", "covenant", "msf-http", "regsvr32", "http-benign", "xmrig", "xmrig-benign"),
              "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail"),
              "ftp": ("ftp-c2-download", "ftp-lateral-upload", "ftp-lateral-download", "ftp-benign"),
              "tftp": ("tftp-os-image", "tftp-os-upload", "tftp-config"),
@@ -99,7 +99,8 @@ class Batch3Templates(unittest.TestCase):
 
     def test_reimplementations_carry_cited_fidelity_entries(self):
         exp = json.loads(read("c2-http", "expect.json"))
-        self.assertEqual(exp["reimplementation"]["traces"], ["faketls.pcap"])
+        self.assertEqual(exp["reimplementation"]["traces"],
+                         ["faketls.pcap", "sandcat.pcap", "covenant.pcap", "msf-http.pcap", "xmrig.pcap"])
         entries = exp["fidelity"]["faketls.pcap"]
         self.assertGreaterEqual(len(entries), 8)
         for e in entries:
@@ -123,6 +124,47 @@ class Batch3Templates(unittest.TestCase):
                                capture_output=True, text=True, timeout=10)
             self.assertNotEqual(p.returncode, 0)
             self.assertIn("unknown mode", p.stderr)
+
+    def test_c2_http_pack_fixes_fidelity_and_inert(self):
+        exp = json.loads(read("c2-http", "expect.json"))
+        # the Sandcat beacon sends the default Chrome/60 User-Agent (sandcat.go), not Go-http-client
+        sandcat = read("c2-http", "sandcat_agent.py")
+        self.assertIn("Chrome/60.0.3112.113", sandcat)
+        # the sent User-Agent is the Chrome/60 string, not Go's default (set via the UA constant)
+        self.assertIn('UA = "Mozilla/5.0', sandcat)
+        self.assertIn('add_header("User-Agent", UA)', sandcat)
+        ua = {(e.get("field"), e["filter"]): e for e in exp["fidelity"]["sandcat.pcap"]}
+        self.assertEqual(ua[("http.user_agent", 'http.request.method == "POST" && http.request.uri == "/beacon"')]["check"], "matches_regex")
+        # the Metasploit stager URI is >= 5 base64url chars with checksum8 == 92 (not the bundle's 4-char /aaa9)
+        msf = read("c2-http", "msf_http_client.py")
+        self.assertIn('STAGER_URI = "/C96QY"', msf)
+        seg = "C96QY"
+        self.assertGreaterEqual(len(seg), 5)
+        self.assertEqual(sum(seg.encode()) % 256, 92)
+        lm = {(e.get("field"), e["check"]): e for e in exp["fidelity"]["msf-http.pcap"]}
+        self.assertEqual(lm[("http.request.uri", "length_min")]["expected"], 6)
+        for e in exp["fidelity"]["msf-http.pcap"]:
+            self.assertIn("/metasploit-framework/blob/e5ae2aa5121bcc419b131c3ed38cdbe8a6de7764/", e["source_url"])
+        for e in exp["fidelity"]["covenant.pcap"]:
+            self.assertIn("/Covenant/blob/15b1fad37f29affb75c4652566d0123c20d5afd9/", e["source_url"])
+        for e in exp["fidelity"]["xmrig.pcap"]:
+            self.assertIn("/xmrig/blob/05dd6dcc406799ba21914c2384f51cb2d59b45ce/", e["source_url"])
+        # regsvr32 is a technique reproduction: no fidelity entries, not a reimplementation trace
+        self.assertNotIn("regsvr32.pcap", exp["reimplementation"]["traces"])
+        self.assertNotIn("regsvr32.pcap", exp["fidelity"])
+        # every pack server/client executes nothing and runs no shell
+        for f in ("c2server.py", "sandcat_agent.py", "http_replay.py", "msf_http_client.py",
+                  "xmrig_server.py", "xmrig_client.py"):
+            text = read("c2-http", f)
+            for bad in ("subprocess", "os.system", "os.popen", "pty.spawn", "exec("):
+                self.assertNotIn(bad, text, (f, bad))
+        # the nginx scriptlet response is inert
+        self.assertIn("CYBERLAB-INERT-SCT-DO-NOT-RUN", read("c2-http", "nginx.conf"))
+        # the shared generator dispatcher fails an unknown mode and never falls back
+        p = subprocess.run(["sh", os.path.join(LABS, "c2-http", "gen.sh"), "198.51.100.34", "bogus"],
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("unknown mode", p.stderr)
 
     def test_smtp_enum_reimplementation_fidelity_and_inert(self):
         exp = json.loads(read("smtp-delivery", "expect.json"))

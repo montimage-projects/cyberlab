@@ -1,0 +1,9 @@
+# T1104 Multi-Stage Channels — Covenant Grunt (GruntHTTP) DefaultHttpProfile.
+# Markers from cobbr/Covenant Covenant/Data/Profiles/DefaultHttpProfile.yaml @15b1fad37f29affb75c4652566d0123c20d5afd9:
+# GET /en-us/index.html | /en-us/docs.html | /en-us/test.html (HttpUrls, lines 19-21);
+# UA Chrome/41.0.2228.0 (line 24); Cookie ASPSESSIONID={GUID}; SESSIONID=1552332971750 (line 26);
+# POST body i=a19ea23062db990386a3a478cb89d52e&data=...&session=75db-... (HttpPostRequest, line 28).
+# Multi-stage: stage-1 stager GET -> stage-2 grunt GET -> grunt POST result. Bodies are INERT base64.
+{"name":"stage1-stager","method":"GET","path":"/en-us/index.html","headers":{"User-Agent":"Mozilla/5.0 (Windows NT 6.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/41.0.2228.0 Safari/537.36","Cookie":"ASPSESSIONID=8F2A1C7B-3D4E-4A9F-9C21-5E6F7A8B9C0D; SESSIONID=1552332971750"}}
+{"name":"stage2-grunt-task","method":"GET","path":"/en-us/docs.html","headers":{"User-Agent":"Mozilla/5.0 (Windows NT 6.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/41.0.2228.0 Safari/537.36","Cookie":"ASPSESSIONID=8F2A1C7B-3D4E-4A9F-9C21-5E6F7A8B9C0D; SESSIONID=1552332971750"}}
+{"name":"grunt-post-result","method":"POST","path":"/en-us/index.html","headers":{"User-Agent":"Mozilla/5.0 (Windows NT 6.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/41.0.2228.0 Safari/537.36","Cookie":"ASPSESSIONID=8F2A1C7B-3D4E-4A9F-9C21-5E6F7A8B9C0D; SESSIONID=1552332971750","Content-Type":"application/x-www-form-urlencoded"},"body":"i=a19ea23062db990386a3a478cb89d52e&data=SU5FUlQtR1JVTlQtVEFTSy1PVVRQVVQteHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4&session=75db-99b1-25fe4e9afbe58696-320bea73"}
