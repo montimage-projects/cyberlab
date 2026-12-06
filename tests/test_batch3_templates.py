@@ -22,7 +22,9 @@ TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-
              "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail"),
              "ftp": ("ftp-c2-download", "ftp-lateral-upload", "ftp-lateral-download", "ftp-benign"),
              "tftp": ("tftp-os-image", "tftp-os-upload", "tftp-config"),
-             "snmp": ("snmp-enum", "snmp-nms", "snmp-nms-public")}
+             "snmp": ("snmp-enum", "snmp-nms", "snmp-nms-public"),
+             "samba-ad": ("dcsync", "psexec", "qwinsta", "trust-discovery", "share-removal", "smb-collection",
+                          "smb-collection-benign", "winreg-modify", "winreg-query", "dcshadow", "gpo-discovery", "benign")}
 TEST_NET = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
 
 
@@ -309,6 +311,41 @@ class Batch3Templates(unittest.TestCase):
         p = subprocess.run(["sh", os.path.join(LABS, "dns", "client-image", "gen.sh"), "198.51.100.130", "bogus"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
+
+
+    def test_samba_ad_reimplementation_fidelity_inert_and_unknown_mode(self):
+        exp = json.loads(read("samba-ad", "expect.json"))
+        # the two Windows-only reproductions are reimplementation traces; the real-tool/real-protocol modes are not
+        self.assertEqual(exp["reimplementation"]["traces"], ["dcshadow.pcap", "winreg-modify.pcap"])
+        self.assertIn("fortra/impacket", exp["reimplementation"]["tool"] + exp["reimplementation"]["source"])
+        for trace in ("dcshadow.pcap", "winreg-modify.pcap"):
+            entries = exp["fidelity"][trace]
+            self.assertGreaterEqual(len(entries), 3)
+            for e in entries:
+                self.assertEqual(verify.fidelity_problems(e), [], e)
+        # the DCShadow opnum-5 marker cites the Wireshark DRSUAPI dissector; the WINREG opnums cite impacket rrp.py
+        dc = {e["filter"]: e for e in exp["fidelity"]["dcshadow.pcap"]}
+        self.assertIn("packet-dcerpc-drsuapi.c", dc["drsuapi.opnum == 5"]["source_url"])
+        self.assertIn("/fortra/impacket/blob/db53482dc864fec69156898d52c1b595a777ca9a/",
+                      dc["dcerpc.cn_bind_to_uuid == e3514235-4b06-11d1-ab04-00c04fc2dcd2"]["source_url"])
+        wr = {e["filter"]: e for e in exp["fidelity"]["winreg-modify.pcap"]}
+        for flt in ("winreg.opnum == 6", "winreg.opnum == 22"):
+            self.assertIn("/fortra/impacket/blob/db53482dc864fec69156898d52c1b595a777ca9a/", wr[flt]["source_url"])
+        # benign asserts none of the attack markers
+        benign = {e["filter"]: e for e in exp["traces"]["benign.pcap"]}
+        self.assertEqual(benign["drsuapi.opnum == 5"]["max"], 0)
+        self.assertEqual(benign["svcctl.opnum == 12"]["max"], 0)
+        self.assertEqual(benign["dcerpc.cn_bind_to_uuid == 338cd001-2244-31f1-aaaa-900038001003"]["max"], 0)
+        # the small impacket-driven clients execute no shell; no impacket source is vendored
+        for f in ("drsuapi_dcshadow.py", "winreg_modify.py", "drsuapi_getncchanges.py"):
+            text = read("samba-ad", "client-image", f)
+            for bad in ("subprocess", "os.system", "os.popen", "pty.spawn", "exec("):
+                self.assertNotIn(bad, text, (f, bad))
+        # unknown mode fails fast (before waiting for the DC) and never falls back
+        p = subprocess.run(["bash", os.path.join(LABS, "samba-ad", "client-image", "run.sh"), "victim", "bogus"],
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("unknown mode", p.stderr)
 
 
 if __name__ == "__main__":

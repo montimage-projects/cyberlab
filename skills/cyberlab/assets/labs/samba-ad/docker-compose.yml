@@ -1,0 +1,33 @@
+# summary: Samba 4.19.5 AD DC (synthetic realm LAB.TEST) vs an impacket 0.12.0 domain client: Windows AD protocol markers (DRSUAPI DCSync + DCShadow opnum 5, SVCCTL service create, TSTS session enum, LDAP trust/GPO discovery, SMB collection, WINREG modify) plus a benign domain-activity trace; from the US26 batch-3 G1 + batch-2 samba-ad labs (security-rule-generator#91)
+# Run: cyberlab run <lab> <mode>   modes: dcsync psexec qwinsta trust-discovery share-removal smb-collection smb-collection-benign winreg-modify winreg-query dcshadow gpo-discovery benign
+# victim 203.0.113.100 (dc.lab.test, real Samba AD DC), generator 203.0.113.110 (impacket 0.12.0 + smbclient/ldap-utils/krb5-user); the client request on the wire is the detection marker, the DC answers or refuses.
+# Contract: one victim (DC), one capture sidecar (its netns), one gating generator (the client).
+name: cyberlab-samba-ad
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 203.0.113.96/27 } ] }   # RFC 5737 TEST-NET stand-in range; deterministic DC/client addresses for Kerberos/DNS config
+services:
+  victim:
+    build: ./dc-image
+    hostname: dc
+    networks: { lab: { ipv4_address: 203.0.113.100 } }
+    healthcheck:
+      test: ["CMD-SHELL", "smbclient -N -L 127.0.0.1 >/dev/null 2>&1 && ldapsearch -x -H ldap://127.0.0.1 -b '' -s base >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-smb-collection}.pcap host 203.0.113.110
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-smb-collection}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./client-image
+    networks: { lab: { ipv4_address: 203.0.113.110 } }
+    depends_on:
+      victim: { condition: service_healthy }
+      capture: { condition: service_healthy }
+    command: ["victim", "${MODE:-smb-collection}"]

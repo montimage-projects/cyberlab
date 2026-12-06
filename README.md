@@ -229,6 +229,7 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 | `ftp` | ftp-c2-download, ftp-lateral-upload, ftp-lateral-download, ftp-benign | FTP tool transfer with tnftp: an inert .exe fetched from a Metasploit FTP server reimplementation (source-cited fidelity: banner, any-login, 500 replies, LIST format, one reused passive port), pushed to and pulled from a real vsftpd 3.0.5 host, vs normal file use (from US26 batch 3) |
 | `tftp` | tftp-os-image, tftp-os-upload, tftp-config | TFTP boot image from a rogue tftpd-hpa server: an inert IOS image read (97 DATA blocks) and overwritten (WRQ, 33 blocks), vs a netascii config fetch; real tftp-hpa client and server (from US26 batch 3) |
 | `snmp` | snmp-enum, snmp-nms, snmp-nms-public | SNMP MIB dump of a net-snmp agent by a Metasploit `snmp_enum` reimplementation (source-cited fidelity: SNMPv1 public, sysName.0 first, multi-column GetNext walks to the end), vs NMS polling with v2c and with v1 public (from US26 batch 3) |
+| `samba-ad` | dcsync, psexec, qwinsta, trust-discovery, share-removal, smb-collection, smb-collection-benign, winreg-modify, winreg-query, dcshadow, gpo-discovery, benign | real Samba 4.19.5 AD DC vs an impacket 0.12.0 client: DCSync (DRSUAPI opnum 3), PsExec/SVCCTL service create, TSTS qwinsta, LDAP trust/GPO discovery, SMB collection, WINREG SetValue (opnum 22) and DCShadow (DRSUAPI ReplicaAdd opnum 5, source-cited fidelity), plus benign domain activity; the client request is the marker (from US26 batch 2+3) |
 
 ## Safety
 
@@ -391,7 +392,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── capture_profile.py  capture profiles: bad checksums, pcapng, snap length, ns timestamps
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
 │   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, capture profiles, safety
-│   ├── assets/labs/            28 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session, dns, c2-http, smtp-delivery, http-delivery, ftp, tftp, snmp
+│   ├── assets/labs/            29 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session, dns, c2-http, smtp-delivery, http-delivery, ftp, tftp, snmp, samba-ad
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals
 │   └── docs/README.md          catalog page for the skill
