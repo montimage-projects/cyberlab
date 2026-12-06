@@ -22,6 +22,7 @@ Write `<lab>/mission.md` with exactly these lines (`ASSUMED:` in front of each v
 - Generator: <crafted | lab> — <why, from the table below>
 - Server/client: <images or implementations used, with versions>   (lab only)
 - Stand-ins: <TEST-NET address> = <real address it stands for>, …   (fake-WAN labs only: references/lab-authoring.md → *Fake-WAN addresses*)
+- Addressing: private-to-outside   (optional: an RFC 1918 client alias talks to a fake-WAN server, for HOME_NET/EXTERNAL_NET rules; references/lab-authoring.md → *Private-to-outside addressing*)
 - Destination: <lab directory> (<named by the requester | default: the invocation directory>); <where the consumer will copy the traces, if it said>
 - Out of scope: <what this mission does not produce>
 

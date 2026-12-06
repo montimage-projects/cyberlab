@@ -2,7 +2,7 @@
 
 Read this in Step 4 when the generator is a lab. Start from the closest template (`cyberlab templates`), change only what the mission needs, then run `cyberlab check <lab>` until it prints `RESULT PASS`.
 
-Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Version-pinned images](#version-pinned-tool-images-era-matched-traces) · [Windows-only tool images (Wine/Mono)](#windows-only-tool-images-winemono--reference-pattern) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [NAT and firewall topologies](#nat-and-firewall-topologies) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
+Contents: [The contract](#the-contract) · [Templates](#templates) · [Adapting](#adapting-a-template) · [Source-built tool images](#source-built-tool-images) · [Version-pinned images](#version-pinned-tool-images-era-matched-traces) · [Windows-only tool images (Wine/Mono)](#windows-only-tool-images-winemono--reference-pattern) · [Fake-WAN addresses](#fake-wan-addresses) · [Adding a trace](#adding-a-trace) · [Attaching benign scenarios](#attaching-benign-scenarios) · [NAT and firewall topologies](#nat-and-firewall-topologies) · [Private-to-outside addressing](#private-to-outside-addressing) · [Isolation policy](#isolation-policy) · [Failures seen before](#failures-seen-before)
 
 ## The contract
 
@@ -183,6 +183,16 @@ Many datasets are captured behind a NAT gateway or firewall, so every outside cl
 - **Inside hosts.** The `inside-hosts` sidecar (`network_mode: "service:victim"`, `NET_ADMIN`) adds `INSIDE_HOSTS` addresses (default 20) to the victim's interface, so a scan through the aliases meets 20 hosts that answer. `INSIDE_HOSTS` maxes at 20 with the fixed inside `/27` layout: the victim (`.66`) plus 20 hosts (`.67`-`.86`) make 21 inside hosts before the SNAT pool at `.87`, and `router.sh` rejects a larger value. To grow it, widen the inside subnet (and move `SNAT_POOL_FIRST` past the new hosts), keep the matching scan aliases free in the outside subnet, and update the addresses in `docker-compose.yml` and the thresholds in `expect.json`.
 - **Provenance.** The router's environment holds every address and the mode list; `trace_doc.py` reads it into the trace's `nat` block (gateway addresses, SNAT kind, port-forwards, inside hosts, and each sending source's original and translated address), and the trace document's *Who is who* adds an *Address translation* table.
 - **Knobs.** `INSIDE_HOSTS`, `ATTEMPTS`, `PACE` and `USER_REQUESTS` are env knobs; `expect.json` is pinned to their defaults, so update it when you change one (the template's `mechanism.md` lists which values follow which knob). The subnets are fixed: run one `nat-gateway` lab at a time.
+
+## Private-to-outside addressing
+
+A lab whose two ends sit in one TEST-NET subnet cannot test a rule written on HOME_NET/EXTERNAL_NET or on "RFC 1918 source to a non-RFC 1918 destination". The mission option `addressing: private-to-outside` applies the technique of US26 batch 2's forced-auth `wan-*` modes: the policy pins only TEST-NET subnets, so the client takes an RFC 1918 address at run time as a /32 alias on its lab interface, with an on-link /32 route to the outside server that uses the alias as source, and the server, which keeps its fake-WAN TEST-NET address, adds an on-link /32 route back to the alias. The packets then go private → outside on the same isolated bridge.
+
+1. `cyberlab new <dir> --from <template> --addressing private-to-outside` copies `private-alias.sh` into the lab and adds the line `- Addressing: private-to-outside` to an existing `mission.md`.
+2. In `docker-compose.yml`, give the client and the server `cap_add: [NET_ADMIN]`, an image with iproute2, and the mount `./private-alias.sh:/lab/private-alias.sh:ro`. Start the client with `sh /lab/private-alias.sh alias 10.20.0.32 <server-ip> -- <command>` and the server with `sh /lab/private-alias.sh route 10.20.0.32 -- <command>`. The script refuses an alias outside RFC 1918 and a peer outside the TEST-NET and RFC 1918 ranges before changing anything.
+3. In `expect.json`, check the direction (`ip.src == 10.20.0.32 && ip.dst == <server-ip>`, `min` ≥ 1) and that no TCP uses the client's pinned TEST-NET address: provenance and the trace document still name the pinned address, while the packets carry the alias. Record the alias on the brief's `Stand-ins:` line.
+
+It worked on the DGX (no `br_netfilter` filtering on the bridge); a Docker host whose bridge filters off-subnet frames drops the session, which the direction expectation then shows.
 
 ## Isolation policy
 
