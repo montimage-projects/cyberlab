@@ -21,7 +21,8 @@ import verify  # noqa: E402
 TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign"),
              "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail"),
              "ftp": ("ftp-c2-download", "ftp-lateral-upload", "ftp-lateral-download", "ftp-benign"),
-             "tftp": ("tftp-os-image", "tftp-os-upload", "tftp-config")}
+             "tftp": ("tftp-os-image", "tftp-os-upload", "tftp-config"),
+             "snmp": ("snmp-enum", "snmp-nms", "snmp-nms-public")}
 TEST_NET = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
 
 
@@ -222,6 +223,39 @@ class Batch3Templates(unittest.TestCase):
         self.assertEqual(benign['frame contains "LAB-INERT-OS-IMAGE"']["max"], 0)
         # unknown mode fails before sending anything
         p = subprocess.run(["bash", os.path.join(LABS, "tftp", "client-image", "gen.sh"), "victim", "bogus"],
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("unknown mode", p.stderr)
+
+    def test_snmp_enum_reimplementation_fidelity_and_unknown_mode(self):
+        exp = json.loads(read("snmp", "expect.json"))
+        self.assertEqual(exp["reimplementation"]["traces"], ["snmp-enum.pcap"])
+        entries = exp["fidelity"]["snmp-enum.pcap"]
+        self.assertGreaterEqual(len(entries), 30)
+        for e in entries:
+            self.assertEqual(verify.fidelity_problems(e), [], e)
+            self.assertIn("/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/", e["source_url"])
+        checks = {(e.get("field"), e["filter"], e.get("occurrence")): e for e in entries}
+        first = checks[("snmp.name", "snmp.data == 0", "first")]
+        self.assertEqual((first["expected"], first["source_lines"]), ("1.3.6.1.2.1.1.5.0", "51"))
+        self.assertEqual(checks[("snmp.request_id", "snmp.data == 0 || snmp.data == 1", None)]["check"], "not_all_zero")
+        # the bundle's departures are gone: no row cap, no fixed request-id seed, a timeout ends the run
+        gen = read("snmp", "client-image", "snmp_enum_reimpl.py")
+        self.assertNotIn("MAXROWS", gen)
+        self.assertNotIn("random.Random", gen)
+        self.assertIn("os.urandom", gen)
+        self.assertIn("raise RequestTimeout", gen)
+        for bad in ("subprocess", "os.system", "os.popen", "pty.spawn", "exec("):
+            self.assertNotIn(bad, gen)
+        # the images are trimmed to snmpd / snmp tools + python3
+        self.assertIn("snmpd=", read("snmp", "server-image", "Dockerfile"))
+        self.assertNotIn("python3", read("snmp", "server-image", "Dockerfile"))
+        self.assertIn("snmp=", read("snmp", "client-image", "Dockerfile"))
+        # the benign traces assert no walk
+        for t in ("snmp-nms.pcap", "snmp-nms-public.pcap"):
+            benign = {e["filter"]: e for e in exp["traces"][t]}
+            self.assertEqual(benign["snmp.data == 1 || snmp.data == 5"]["max"], 0)
+        p = subprocess.run(["bash", os.path.join(LABS, "snmp", "client-image", "gen.sh"), "victim", "bogus"],
                            capture_output=True, text=True, timeout=10)
         self.assertEqual(p.returncode, 2)
         self.assertIn("unknown mode", p.stderr)
