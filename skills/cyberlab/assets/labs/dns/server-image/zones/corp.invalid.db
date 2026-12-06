@@ -1,0 +1,8 @@
+$TTL 3600
+@        IN SOA ns1.corp.invalid. hostmaster.corp.invalid. ( 2025010101 3600 900 604800 3600 )
+@        IN NS  ns1.corp.invalid.
+@        IN MX  10 mail.corp.invalid.
+ns1      IN A   198.51.100.130
+www      IN A   198.51.100.131
+mail     IN A   198.51.100.132
+intranet 86400 IN A 198.51.100.133

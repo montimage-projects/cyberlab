@@ -1,0 +1,133 @@
+"""Templates promoted from the US26 batch-3 shared labs (issue #79): static checks.
+
+Run from the repo root: python3 -m unittest discover -s tests
+No Docker here: each template's traces were produced and verified with cyberlab run on a Linux host.
+"""
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKILL = os.path.join(ROOT, "skills", "cyberlab")
+LABS = os.path.join(SKILL, "assets", "labs")
+sys.path.insert(0, os.path.join(SKILL, "scripts"))
+import trace_doc  # noqa: E402
+import verify  # noqa: E402
+
+TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign")}
+TEST_NET = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+
+
+def slurp(path, **kw):
+    with open(path, encoding="utf-8", **kw) as fh:
+        return fh.read()
+
+
+def read(*parts):
+    with open(os.path.join(LABS, *parts), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class Batch3Templates(unittest.TestCase):
+    def test_listed_with_every_mode(self):
+        doc = slurp(os.path.join(SKILL, "references", "lab-authoring.md"))
+        for t, modes in TEMPLATES.items():
+            with self.subTest(template=t):
+                compose = read(t, "docker-compose.yml")
+                self.assertTrue(compose.startswith("# summary: "))
+                for m in modes:
+                    self.assertIn(m, compose.splitlines()[1])
+                self.assertEqual(sorted(json.loads(read(t, "expect.json"))["traces"]), sorted(m + ".pcap" for m in modes))
+                self.assertRegex(doc, r"(?m)^\| `%s` \| %s \|" % (re.escape(t), re.escape(", ".join(modes))))
+
+    def test_isolated_network_on_a_test_net_subnet(self):
+        for t in TEMPLATES:
+            compose = read(t, "docker-compose.yml")
+            with self.subTest(template=t):
+                self.assertIn("internal: true", compose)
+                self.assertIn('com.docker.network.bridge.inhibit_ipv4: "true"', compose)
+                subnet = ipaddress.ip_network(re.search(r"subnet: ([0-9./]+)", compose).group(1))
+                self.assertTrue(any(subnet.subnet_of(n) for n in TEST_NET))
+                for forbidden in ("ports:", "privileged:", "network_mode: host"):
+                    self.assertNotIn(forbidden, compose)
+
+    def test_images_pinned_by_digest_and_packages_by_version(self):
+        for t in TEMPLATES:
+            for dirpath, _dirs, files in os.walk(os.path.join(LABS, t)):
+                for f in files:
+                    if f != "Dockerfile":
+                        continue
+                    text = slurp(os.path.join(dirpath, f))
+                    with self.subTest(dockerfile=os.path.join(dirpath, f)):
+                        self.assertRegex(text, r"(?m)^FROM \S+@sha256:[0-9a-f]{64}$")
+                        if "apt-get install" in text:
+                            pkgs = text.split("--no-install-recommends", 1)[1].split("&&", 1)[0].replace("\\", " ").split()
+                            self.assertTrue(pkgs and all("=" in p for p in pkgs), pkgs)
+            compose = read(t, "docker-compose.yml")
+            for image in re.findall(r"(?m)^\s+image: (\S+)$", compose):
+                if not image.startswith("${CYBERLAB_TOOLS"):
+                    self.assertIn("@sha256:", image)
+
+    def test_no_key_or_vendored_source_is_committed(self):
+        for t in TEMPLATES:
+            for dirpath, _dirs, files in os.walk(os.path.join(LABS, t)):
+                for f in files:
+                    text = slurp(os.path.join(dirpath, f), errors="replace")
+                    with self.subTest(file=f):
+                        self.assertNotIn("PRIVATE KEY", text)
+                        self.assertFalse(f.endswith((".key", ".pem", ".go", ".c")))
+
+    def test_documents_cover_every_trace(self):
+        for t, modes in TEMPLATES.items():
+            mission = read(t, "mission.md")
+            mech = trace_doc.read_mechanism(os.path.join(LABS, t))
+            for m in modes:
+                with self.subTest(template=t, trace=m):
+                    self.assertIn("- Traces: %s.pcap — " % m, mission)
+                    self.assertTrue(mech["roles"].get(m + ".pcap"))
+            for _section, lines in mech["blocks"]:
+                self.assertEqual(trace_doc.mermaid_lint(lines), [])
+            self.assertRegex(mission, r"(?m)^- Standards: T\d{4}")
+
+    def test_reimplementations_carry_cited_fidelity_entries(self):
+        exp = json.loads(read("c2-http", "expect.json"))
+        self.assertEqual(exp["reimplementation"]["traces"], ["faketls.pcap"])
+        entries = exp["fidelity"]["faketls.pcap"]
+        self.assertGreaterEqual(len(entries), 8)
+        for e in entries:
+            self.assertEqual(verify.fidelity_problems(e), [], e)
+            self.assertIn("raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/", e["source_url"])
+        checks = {(e.get("field"), e["filter"]): e["check"] for e in entries}
+        for field in ("tls.handshake.random", "tls.handshake.session_id",
+                      "tls.handshake.extensions_key_share_key_exchange"):
+            self.assertEqual(checks[(field, "tls.handshake.type == 2")], "not_all_zero")
+
+    def test_faketls_server_and_client_use_random_fields_and_an_inert_shell(self):
+        srv, cli = read("c2-http", "faketls_server.py"), read("c2-http", "faketls_client.py")
+        self.assertEqual(srv.count("os.urandom(0x20)"), 3)
+        self.assertIn("INERT-LAB: command not executed", srv)
+        self.assertNotIn("subprocess", srv + cli)
+        self.assertNotIn("os.system", srv + cli)
+        self.assertIn("/etc/lab-tls/server.key", srv)   # made at image build (safety rule 5)
+        for script in ("faketls_server.py", "faketls_client.py"):
+            args = ["victim"] if script.endswith("client.py") else []
+            p = subprocess.run([sys.executable, os.path.join(LABS, "c2-http", script)] + args + ["bogus"],
+                               capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("unknown mode", p.stderr)
+
+    def test_dns_rotation_and_unknown_mode(self):
+        entry = read("dns", "server-image", "entrypoint.sh")
+        self.assertIn("nsupdate -l", entry)
+        self.assertIn("update add www.flux.invalid 30 A 203.0.113.", entry)
+        p = subprocess.run(["sh", os.path.join(LABS, "dns", "client-image", "gen.sh"), "198.51.100.130", "bogus"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

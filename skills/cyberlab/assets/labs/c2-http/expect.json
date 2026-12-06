@@ -1,0 +1,186 @@
+{
+  "traces": {
+    "faketls.pcap": [
+      {
+        "filter": "tls.handshake.type == 1",
+        "min": 1,
+        "claim": "ClientHello (record 16 03 01), byte-faithful to client.c craft_cli_hel"
+      },
+      {
+        "filter": "tls.record.version == 0x0301",
+        "min": 1,
+        "claim": "ClientHello record version 0x0301 (as client.c top[])"
+      },
+      {
+        "filter": "tls.handshake.extensions_server_name == \"www.baidu.com\" || tls.handshake.extensions_server_name == \"www.amazon.com\" || tls.handshake.extensions_server_name == \"www.avast.com\" || tls.handshake.extensions_server_name == \"www.apple.com\" || tls.handshake.extensions_server_name == \"www.bing.com\" || tls.handshake.extensions_server_name == \"www.dell.com\" || tls.handshake.extensions_server_name == \"www.avira.com\" || tls.handshake.extensions_server_name == \"www.microsoft.com\" || tls.handshake.extensions_server_name == \"www.linkedin.com\" || tls.handshake.extensions_server_name == \"www.paypal.com\" || tls.handshake.extensions_server_name == \"www.uc.com\" || tls.handshake.extensions_server_name == \"www.yahoo.com\" || tls.handshake.extensions_server_name == \"www.wikipedia.com\" || tls.handshake.extensions_server_name == \"www.wordpress.com\"",
+        "min": 1,
+        "claim": "SNI is one of client.c's 14-name list (lines 18-25), glibc-chosen"
+      },
+      {
+        "filter": "tls.handshake.ciphersuite == 0x1302 || tls.handshake.ciphersuite == 0x1301",
+        "min": 1,
+        "claim": "TLS1.3 cipher suites 1301/1302/1303 + SCSV (cv_el_p3)"
+      },
+      {
+        "filter": "tls.handshake.type == 2",
+        "min": 1,
+        "claim": "ServerHello"
+      },
+      {
+        "filter": "tls.handshake.type == 2 && tls.handshake.random != 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00",
+        "min": 1,
+        "claim": "ServerHello random is random-filled (per server.go rand.Read), not all-zero"
+      },
+      {
+        "filter": "tls.record.opaque_type == 23",
+        "min": 4,
+        "claim": "T1001.003 application_data records 17 03 03 (fake handshake + RC4 shell framing)"
+      },
+      {
+        "filter": "tls.record.version == 0x0303",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "both ends send TLS 1.2-versioned records (17 03 03)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "tls-benign.pcap": [
+      {
+        "filter": "tls.handshake.type == 1",
+        "min": 1,
+        "claim": "a real TLS ClientHello"
+      },
+      {
+        "filter": "tls.handshake.extensions_server_name == \"www.example.invalid\"",
+        "min": 1,
+        "claim": "normal TLS SNI"
+      },
+      {
+        "filter": "tls.handshake.certificate",
+        "min": 1,
+        "claim": "real server Certificate (TLS1.2)"
+      },
+      {
+        "filter": "tls",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "both directions"
+      },
+      {
+        "filter": "tls.record.opaque_type == 23 && tls.record.length == 835",
+        "max": 0,
+        "claim": "no fixed 0x343-byte fake Certificate record"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ]
+  },
+  "reimplementation": {
+    "tool": "raykaryshyn/FakeTLS",
+    "source": "https://github.com/raykaryshyn/FakeTLS/tree/a8895ce19251b648d2e215c9b960f34e03f7be2a",
+    "traces": [
+      "faketls.pcap"
+    ]
+  },
+  "fidelity": {
+    "faketls.pcap": [
+      {
+        "field": "tls.record.version",
+        "filter": "tls.handshake.type == 1",
+        "check": "equals",
+        "expected": "0x0301",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "103-107",
+        "claim": "ClientHello record header 16 03 01 (client.c top[])"
+      },
+      {
+        "field": "tls.handshake.extensions_server_name",
+        "filter": "tls.handshake.type == 1",
+        "check": "matches_regex",
+        "expected": "^www\\.(baidu|amazon|avast|apple|bing|dell|avira|microsoft|linkedin|paypal|uc|yahoo|wikipedia|wordpress)\\.com$",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "18-27",
+        "claim": "the SNI is one of client.c's 14 names, picked with rand() % 14"
+      },
+      {
+        "field": "tls.handshake.random",
+        "filter": "tls.handshake.type == 1",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "75-81",
+        "claim": "ClientHello random: rand() after srand(time(0))"
+      },
+      {
+        "field": "tls.handshake.extensions_key_share_key_exchange",
+        "filter": "tls.handshake.type == 1",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "60-66",
+        "claim": "ClientHello key_share: the 32 rand() bytes copied after the first 103 bytes of ext_oth_p1"
+      },
+      {
+        "field": "tls.record.length",
+        "filter": "tls.handshake.type == 2",
+        "check": "equals",
+        "expected": "122",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "58",
+        "claim": "ServerHello record 16 03 03 00 7a"
+      },
+      {
+        "field": "tls.handshake.ciphersuite",
+        "filter": "tls.handshake.type == 2",
+        "check": "equals",
+        "expected": "0x1302",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "64",
+        "claim": "ServerHello cipher suite 13 02 (TLS_AES_256_GCM_SHA384)"
+      },
+      {
+        "field": "tls.handshake.random",
+        "filter": "tls.handshake.type == 2",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "59-60",
+        "claim": "ServerHello random: rand.Read(ab), never zero-filled"
+      },
+      {
+        "field": "tls.handshake.session_id",
+        "filter": "tls.handshake.type == 2",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "61-63",
+        "claim": "ServerHello session id: rand.Read(ad)"
+      },
+      {
+        "field": "tls.handshake.extensions_key_share_key_exchange",
+        "filter": "tls.handshake.type == 2",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "64-66",
+        "claim": "ServerHello key_share: rand.Read(af)"
+      },
+      {
+        "filter": "tcp.srcport == 443 && tls.record.content_type == 20 && tls.record.length == 1",
+        "check": "present",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "70",
+        "claim": "server ChangeCipherSpec 14 03 03 00 01 01"
+      },
+      {
+        "filter": "tcp.srcport == 443 && tls.record.opaque_type == 23 && tls.record.length == 835",
+        "check": "present",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "78-82",
+        "claim": "the fake Certificate: an application_data record of 0x343 random bytes"
+      }
+    ]
+  }
+}
