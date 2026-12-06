@@ -13,8 +13,9 @@ OCI_LABELS = ("org.opencontainers.image.revision", "org.opencontainers.image.sou
 URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 FETCH_RES = (
     ("git clone", re.compile(r"\bgit\s+clone\b", re.I)),
-    ("curl", re.compile(r"(?<![\w-])curl(?![\w-])", re.I)),
-    ("wget", re.compile(r"(?<![\w-])wget(?![\w-])", re.I)),
+    # not followed by "=" or "~": "curl=7.88.1-10" is a pinned package in an apt-get/apk install, not a fetch
+    ("curl", re.compile(r"(?<![\w-])curl(?![\w=~-])", re.I)),
+    ("wget", re.compile(r"(?<![\w-])wget(?![\w=~-])", re.I)),
 )
 HEREDOC_RE = re.compile(r"<<-?\s*([\"']?)([A-Za-z0-9_.-]+)\1")
 
