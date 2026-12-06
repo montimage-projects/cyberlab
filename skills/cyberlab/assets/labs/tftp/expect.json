@@ -1,0 +1,177 @@
+{
+  "max_frames": 20000,
+  "traces": {
+    "tftp-os-image.pcap": [
+      {
+        "filter": "tftp.opcode == 1 && tftp.source_file == \"c2960x-universalk9-mz.152-7.E6.bin\" && tftp.type == \"octet\" && udp.dstport == 69",
+        "min": 1,
+        "claim": "RRQ to UDP 69 for a Cisco IOS image name, octet mode: the device fetches its boot image"
+      },
+      {
+        "filter": "tftp.opcode == 3 && ip.src == 198.51.100.130 && udp.srcport != 69",
+        "min": 97,
+        "max": 97,
+        "claim": "97 DATA blocks of the 48 KiB image from the server's ephemeral transfer port"
+      },
+      {
+        "filter": "tftp.opcode == 3 && tftp.block == 97",
+        "min": 1,
+        "claim": "the last DATA block is block 97"
+      },
+      {
+        "filter": "tftp.opcode == 3 && tftp.block > 97",
+        "max": 0,
+        "claim": "no block beyond 97"
+      },
+      {
+        "filter": "tftp.opcode == 4 && ip.src == 198.51.100.140 && tftp.block == 97",
+        "min": 1,
+        "claim": "the device acknowledges the last block: the whole image was received"
+      },
+      {
+        "filter": "tftp.opcode == 3 && frame contains \"LAB-INERT-OS-IMAGE v15.2(7)E6 lab build MODIFIED by rogue TFTP server\"",
+        "min": 1,
+        "claim": "the first block carries the inert image's header (rogue server's modified image)"
+      },
+      {
+        "filter": "tftp.opcode == 2",
+        "max": 0,
+        "claim": "no write request"
+      },
+      {
+        "filter": "tftp.opcode == 5",
+        "max": 0,
+        "claim": "no TFTP ERROR packet: the transfer completes"
+      },
+      {
+        "filter": "tftp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "requests and replies in both directions"
+      },
+      {
+        "filter": "ipv6",
+        "max": 0,
+        "claim": "no IPv6 frame: the host's link-local mDNS on the bridge is kept out of the capture"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "tftp-os-upload.pcap": [
+      {
+        "filter": "tftp.opcode == 2 && tftp.destination_file == \"c2960x-universalk9-mz.152-7.E6.bin\" && tftp.type == \"octet\" && udp.dstport == 69",
+        "min": 1,
+        "claim": "WRQ to UDP 69 overwriting the Cisco IOS image on the TFTP server, octet mode"
+      },
+      {
+        "filter": "tftp.opcode == 4 && ip.src == 198.51.100.130 && tftp.block == 0",
+        "min": 1,
+        "claim": "the server accepts the write (ACK of block 0)"
+      },
+      {
+        "filter": "tftp.opcode == 3 && ip.src == 198.51.100.140",
+        "min": 33,
+        "max": 33,
+        "claim": "33 DATA blocks of the modified image written by the client"
+      },
+      {
+        "filter": "tftp.opcode == 3 && tftp.block > 33",
+        "max": 0,
+        "claim": "no block beyond 33"
+      },
+      {
+        "filter": "tftp.opcode == 4 && ip.src == 198.51.100.130 && tftp.block == 33",
+        "min": 1,
+        "claim": "the server acknowledges block 33: the overwrite was accepted"
+      },
+      {
+        "filter": "tftp.opcode == 3 && frame contains \"LAB-INERT-OS-IMAGE MODIFIED upload\"",
+        "min": 1,
+        "claim": "the first block carries the inert modified image's header"
+      },
+      {
+        "filter": "tftp.opcode == 1",
+        "max": 0,
+        "claim": "no read request"
+      },
+      {
+        "filter": "tftp.opcode == 5",
+        "max": 0,
+        "claim": "no TFTP ERROR packet: the transfer completes"
+      },
+      {
+        "filter": "tftp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "requests and replies in both directions"
+      },
+      {
+        "filter": "ipv6",
+        "max": 0,
+        "claim": "no IPv6 frame: the host's link-local mDNS on the bridge is kept out of the capture"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "tftp-config.pcap": [
+      {
+        "filter": "tftp.opcode == 1 && tftp.source_file == \"startup-config.txt\" && tftp.type == \"netascii\" && udp.dstport == 69",
+        "min": 1,
+        "claim": "RRQ for the startup config, netascii mode: a normal config fetch"
+      },
+      {
+        "filter": "tftp.opcode == 3",
+        "min": 1,
+        "max": 1,
+        "claim": "the config fits one DATA block"
+      },
+      {
+        "filter": "tftp.opcode == 3 && frame contains \"hostname lab-sw1\"",
+        "min": 1,
+        "claim": "the block carries the benign switch config"
+      },
+      {
+        "filter": "tftp.opcode == 2",
+        "max": 0,
+        "claim": "no write request"
+      },
+      {
+        "filter": "tftp.source_file contains \".bin\" || tftp.destination_file contains \".bin\"",
+        "max": 0,
+        "claim": "no OS image is named"
+      },
+      {
+        "filter": "frame contains \"LAB-INERT-OS-IMAGE\"",
+        "max": 0,
+        "claim": "no image bytes cross the wire"
+      },
+      {
+        "filter": "tftp.opcode == 5",
+        "max": 0,
+        "claim": "no TFTP ERROR packet: the transfer completes"
+      },
+      {
+        "filter": "tftp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "requests and replies in both directions"
+      },
+      {
+        "filter": "ipv6",
+        "max": 0,
+        "claim": "no IPv6 frame: the host's link-local mDNS on the bridge is kept out of the capture"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ]
+  }
+}

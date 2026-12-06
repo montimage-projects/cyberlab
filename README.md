@@ -227,6 +227,7 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 | `smtp-delivery` | internal-phish, phish-attachment, email-enum, email-bomb, benign-mail | SMTP against a real Postfix server: a spear-phishing link, an inert macro-doc attachment, 10 RCPT-TO recipient probes read through the 250/550 oracle (a Metasploit `smtp_enum` reimplementation with source-cited fidelity), a 100-message flood, vs one benign mail (from US26 batch 3) |
 | `http-delivery` | driveby-html-compiler, driveby-exe-download, webshell, phish-link-download, benign-browse | HTTP against a real Apache server: an HTA drive-by page, an inert executable download, an inert cmd= web shell and a double-extension phishing-link payload (documented-behaviour technique reproductions) vs benign browsing (from US26 batch 3) |
 | `ftp` | ftp-c2-download, ftp-lateral-upload, ftp-lateral-download, ftp-benign | FTP tool transfer with tnftp: an inert .exe fetched from a Metasploit FTP server reimplementation (source-cited fidelity: banner, any-login, 500 replies, LIST format, one reused passive port), pushed to and pulled from a real vsftpd 3.0.5 host, vs normal file use (from US26 batch 3) |
+| `tftp` | tftp-os-image, tftp-os-upload, tftp-config | TFTP boot image from a rogue tftpd-hpa server: an inert IOS image read (97 DATA blocks) and overwritten (WRQ, 33 blocks), vs a netascii config fetch; real tftp-hpa client and server (from US26 batch 3) |
 
 ## Safety
 
@@ -389,7 +390,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── capture_profile.py  capture profiles: bad checksums, pcapng, snap length, ns timestamps
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
 │   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, capture profiles, safety
-│   ├── assets/labs/            26 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session, dns, c2-http, smtp-delivery, http-delivery, ftp
+│   ├── assets/labs/            27 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session, dns, c2-http, smtp-delivery, http-delivery, ftp, tftp
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals
 │   └── docs/README.md          catalog page for the skill

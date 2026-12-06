@@ -20,7 +20,8 @@ import verify  # noqa: E402
 
 TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign"),
              "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail"),
-             "ftp": ("ftp-c2-download", "ftp-lateral-upload", "ftp-lateral-download", "ftp-benign")}
+             "ftp": ("ftp-c2-download", "ftp-lateral-upload", "ftp-lateral-download", "ftp-benign"),
+             "tftp": ("tftp-os-image", "tftp-os-upload", "tftp-config")}
 TEST_NET = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
 
 
@@ -196,6 +197,31 @@ class Batch3Templates(unittest.TestCase):
         self.assertEqual(benign['ftp.request.arg contains ".exe"']["max"], 0)
         # unknown mode fails before sending anything
         p = subprocess.run(["bash", os.path.join(LABS, "ftp", "client-image", "gen.sh"), "victim", "bogus"],
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("unknown mode", p.stderr)
+
+    def test_tftp_real_tools_inert_and_unknown_mode(self):
+        exp = json.loads(read("tftp", "expect.json"))
+        # both ends are the real tftp-hpa tools: no reimplementation, no fidelity block
+        self.assertNotIn("reimplementation", exp)
+        self.assertNotIn("fidelity", exp)
+        # the images are trimmed to tftpd-hpa / tftp-hpa; no interpreter is installed
+        for img, pkg in (("server-image", "tftpd-hpa="), ("client-image", "tftp-hpa=")):
+            df = read("tftp", img, "Dockerfile")
+            self.assertIn(pkg, df)
+            self.assertNotIn("python3", df)
+        # the "OS image" is inert filler written at build, never committed; the overwrite needs a world-writable file
+        mk = read("tftp", "server-image", "mkfiles.sh")
+        self.assertIn("LAB-INERT-OS-IMAGE", mk)
+        self.assertIn("chmod 0666", mk)
+        self.assertFalse(any(f.endswith(".bin") for _d, _s, fs in os.walk(os.path.join(LABS, "tftp")) for f in fs))
+        # the benign trace asserts no image and no write
+        benign = {e["filter"]: e for e in exp["traces"]["tftp-config.pcap"]}
+        self.assertEqual(benign["tftp.opcode == 2"]["max"], 0)
+        self.assertEqual(benign['frame contains "LAB-INERT-OS-IMAGE"']["max"], 0)
+        # unknown mode fails before sending anything
+        p = subprocess.run(["bash", os.path.join(LABS, "tftp", "client-image", "gen.sh"), "victim", "bogus"],
                            capture_output=True, text=True, timeout=10)
         self.assertEqual(p.returncode, 2)
         self.assertIn("unknown mode", p.stderr)
