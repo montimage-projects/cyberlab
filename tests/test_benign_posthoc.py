@@ -31,7 +31,7 @@ def mapped_pairs(text=None):
     return pairs
 
 
-PASSES = ("results.tsv", "results-pass2.tsv")   # first pass (#53), second post-hoc pass (#61)
+PASSES = ("results.tsv", "results-pass2.tsv", "results-pass3.tsv")   # first pass (#53), second (#61), third (#77)
 
 
 def replay_lines(name):
@@ -128,6 +128,22 @@ class PostHocReport(unittest.TestCase):
             self.assertEqual(alerts, counts.get((engine.lower(), "tls-retry-reset-nat", sid), 0))
             self.assertEqual(verdict, "reproduced" if alerts else "not reproduced")
         self.assertIn("Second-pass variant (designed after the first replay)", read(MECHANISM))
+
+    def test_third_pass_is_labelled_and_kept_apart(self):
+        text = read(os.path.join(POSTHOC, "README.md"))
+        section = text.split("## Third post-hoc pass — real-tool variants and the US26 batch-3 rules\n", 1)[1]
+        section = section.split("\n## ", 1)[0]
+        self.assertIn("**Post-hoc, and designed after the batch-3 measurements.**", section)
+        self.assertIn("no value was changed after this replay", section)
+        third = {l[1] for l in replay_lines("results-pass3.tsv")}
+        self.assertEqual(third, {"dns-cdn", "rdp-tls", "tls-nosni", "http-exe-download"})
+        earlier = {l[1] for name in PASSES[:2] for l in replay_lines(name)}
+        self.assertFalse(third & earlier, "a third-pass trace must not be mixed into an earlier pass")
+        rows = report_rows(section)
+        for (engine, trace, sid), alerts in replay_counts(("results-pass3.tsv",)).items():
+            self.assertEqual(rows[(trace, engine.capitalize(), sid)], (alerts, "reproduced"))
+        for rule in ("rule 440", "rule 418"):
+            self.assertIn(rule, section)
 
     def test_committed_traces_match_their_hashes(self):
         sums = read(os.path.join(POSTHOC, "traces", "SHA256SUMS")).split("\n")
