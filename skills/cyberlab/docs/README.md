@@ -108,7 +108,7 @@ With the skill installed, the request alone is enough, or the slash form in Clau
 | `scripts/capture_profile.py` | capture profiles: a verified trace with bad TCP/UDP checksums, as pcapng, cut to a snap length or with nanosecond timestamps |
 | `scripts/trace_doc.py` | per-trace provenance and document (`out/<trace>.md`): who is who, standards (CVE, CWE, CAPEC, ATT&CK) with links, Mermaid diagrams, checks, reproduction |
 | `assets/tools/` | the tools image (tcpdump, tshark, Python) |
-| `assets/labs/` | 24 templates (`cyberlab templates` lists them), e.g. ftp-bruteforce, port-scan, ddos-multi-source, `loic` and `hoic` (clean-room DoS-tool flood reimplementations), `nat-gateway` (a NAT/firewall topology), `dns` and `c2-http` (from the US26 batch-3 labs), and `benign-noise`, the shared benign scenario library |
+| `assets/labs/` | 25 templates (`cyberlab templates` lists them), e.g. ftp-bruteforce, port-scan, ddos-multi-source, `loic` and `hoic` (clean-room DoS-tool flood reimplementations), `nat-gateway` (a NAT/firewall topology), `dns`, `c2-http`, `smtp-delivery` and `http-delivery` (from the US26 batch-3 labs), and `benign-noise`, the shared benign scenario library |
 | `references/` | mission brief and expectations, standards (CVE, CWE, CAPEC, ATT&CK) and the method, lab authoring, crafted traces, capture profiles per engine, safety |
 
 ## Output

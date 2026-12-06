@@ -144,6 +144,31 @@ class Batch3Templates(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertIn("unknown mode", p.stderr)
 
+    def test_http_delivery_inert_and_unknown_mode(self):
+        exp = json.loads(read("http-delivery", "expect.json"))
+        # http-delivery reproduces documented techniques, not a specific tool's bytes: no reimplementation block
+        self.assertNotIn("reimplementation", exp)
+        self.assertNotIn("fidelity", exp)
+        # the web shell executes nothing: it ignores the request and echoes one fixed string
+        cgi = read("http-delivery", "victim-image", "cgi", "shell.cgi")
+        self.assertIn("uid=0(root)", cgi)
+        for bad in ("QUERY_STRING", "eval", "os.system", "subprocess", "$(", chr(96)):
+            self.assertNotIn(bad, cgi)
+        # the delivered executables are inert MZ stubs built at image time, never committed as files
+        victim_df = read("http-delivery", "victim-image", "Dockerfile")
+        self.assertIn("INERT lab stub", victim_df)
+        for f in ("payload.exe", "invoice.pdf.exe"):
+            self.assertFalse(os.path.exists(os.path.join(LABS, "http-delivery", "victim-image", "site", f)))
+        # benign-browse asserts no attack marker
+        benign = {e["filter"]: e for e in exp["traces"]["benign-browse.pcap"]}
+        self.assertEqual(benign['http.request.uri contains ".exe"']["max"], 0)
+        self.assertEqual(benign['frame contains "cmd="']["max"], 0)
+        # unknown mode fails, never falls back
+        p = subprocess.run(["bash", os.path.join(LABS, "http-delivery", "client-image", "run.sh"), "victim", "bogus"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("unknown mode", p.stderr)
+
     def test_dns_rotation_and_unknown_mode(self):
         entry = read("dns", "server-image", "entrypoint.sh")
         self.assertIn("nsupdate -l", entry)

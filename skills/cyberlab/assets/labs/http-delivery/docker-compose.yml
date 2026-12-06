@@ -1,0 +1,33 @@
+# summary: HTTP web-delivery lab: a real Apache victim (web) and a curl client generate an HTA drive-by page (T1189, HTML Exploit I), an inert executable download (T1189, HTML Exploit II), an inert cmd= web shell (T1505.003) and a phishing-link double-extension payload download (T1566.002), plus a benign browsing trace, for the batch-3 web-delivery detection rules.
+# Run: cyberlab run <lab> <mode>   modes: driveby-html-compiler driveby-exe-download webshell phish-link-download benign-browse
+# Contract: one victim (Apache), one capture sidecar (its netns), one gating generator (curl client).
+name: cyberlab-http-delivery
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 198.51.100.0/28 } ] }   # RFC 5737 TEST-NET-2 stand-in range
+services:
+  victim:
+    build: ./victim-image
+    hostname: web
+    networks: { lab: { ipv4_address: 198.51.100.10 } }
+    expose: ["80"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/80'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-benign-browse}.pcap tcp port 80
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-benign-browse}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./client-image
+    networks: { lab: { ipv4_address: 198.51.100.11 } }
+    depends_on:
+      victim: { condition: service_healthy }
+      capture: { condition: service_healthy }
+    command: ["victim", "${MODE:-benign-browse}"]
