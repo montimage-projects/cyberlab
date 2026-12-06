@@ -70,6 +70,16 @@ EOT
 """)
         self.assertEqual([f["tool"] for f in parsed["run_fetches"]], ["git clone", "curl"])
 
+    def test_a_pinned_curl_package_is_not_a_fetch(self):
+        parsed = dockerfile_sources.parse_dockerfile_text("""FROM scratch
+RUN apt-get update && apt-get install -y --no-install-recommends \\
+      curl=7.88.1-10+deb12u15 wget=1.21.3-1+b2 \\
+    && apk add 'curl~8.9'
+""")
+        self.assertEqual(parsed["run_fetches"], [])
+        parsed = dockerfile_sources.parse_dockerfile_text("FROM scratch\nRUN curl -fsSLO https://example.org/x.tgz\n")
+        self.assertEqual([f["tool"] for f in parsed["run_fetches"]], ["curl"])
+
     def test_null_build_arg_stays_unresolved_instead_of_becoming_none(self):
         parsed = dockerfile_sources.parse_dockerfile_text("ARG V\nADD https://example.org/$V.tgz /src/\n", {"V": None})
         self.assertEqual(parsed["adds"][0]["url"], "https://example.org/$V.tgz")

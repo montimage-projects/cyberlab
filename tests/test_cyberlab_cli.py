@@ -208,7 +208,7 @@ class CyberlabCli(unittest.TestCase):
                 rc, out, err, log = self.cli(bash, args)
                 self.assertEqual(1, rc, err)
                 self.assertIn(msg, err)
-                self.assertFalse(any(l.startswith("compose down") for l in log), log)
+                self.assertFalse(any(l.startswith(("compose down", "compose --profile * down")) for l in log), log)
         self.each_bash(check)
 
     def test_down_no_lab_dir(self):
@@ -217,7 +217,7 @@ class CyberlabCli(unittest.TestCase):
             rc, out, err, log = self.cli(bash, ["down", os.path.join(self.tmp, "nolab")])
             self.assertEqual(1, rc, err)
             self.assertIn("no docker-compose.yml in", err)
-            self.assertFalse(any(l.startswith("compose down") for l in log), log)
+            self.assertFalse(any(l.startswith(("compose down", "compose --profile * down")) for l in log), log)
         self.each_bash(check)
 
     def test_down_keeps_images(self):
@@ -226,7 +226,7 @@ class CyberlabCli(unittest.TestCase):
             rc, out, err, log = self.cli(bash, ["down", self.labA])
             self.assertEqual(0, rc, err)
             self.assertEqual("PASS down %s\n" % self.labA, out)
-            self.assertIn("compose down -v --remove-orphans", log)
+            self.assertIn("compose --profile * down -v --remove-orphans", log)
             self.assertFalse(any(l.startswith(("image rm", "image ls", "run ")) for l in log), log)
             self.assertEqual(FIXTURES["F3"]["images"].splitlines(), self.images())
         self.each_bash(check)
@@ -237,7 +237,7 @@ class CyberlabCli(unittest.TestCase):
                 self.fixture("F3")
                 rc, out, err, log = self.cli(bash, args)
                 self.assertEqual(0, rc, err)
-                self.assertIn("compose down -v --remove-orphans --rmi local", log)
+                self.assertIn("compose --profile * down -v --remove-orphans --rmi local", log)
                 self.assertIn("image rm i2", log)
                 for line in self.rm_lines(log):
                     self.assertNotIn("i3", line.split())
@@ -271,7 +271,7 @@ class CyberlabCli(unittest.TestCase):
                                          {"STUB_PROJECT": "other"})
             self.assertEqual(2, rc, err)
             self.assertIn("cannot read the lab's project name", err)
-            self.assertFalse(any(l.startswith("compose down") for l in log), log)
+            self.assertFalse(any(l.startswith(("compose down", "compose --profile * down")) for l in log), log)
         self.each_bash(check)
 
     def test_down_images_needs_tools_image(self):
@@ -281,7 +281,7 @@ class CyberlabCli(unittest.TestCase):
                                          {"STUB_NO_TOOLS": "1"})
             self.assertEqual(1, rc, err)
             self.assertIn("tools image", err)
-            self.assertFalse(any(l.startswith("compose down") for l in log), log)
+            self.assertFalse(any(l.startswith(("compose down", "compose --profile * down")) for l in log), log)
         self.each_bash(check)
 
     def test_down_compose_failure(self):

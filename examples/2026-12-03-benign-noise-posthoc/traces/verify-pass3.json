@@ -1,0 +1,238 @@
+{
+ "dns-cdn.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "24 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==0 && dns.qry.type==1 && ip.src==198.51.100.163 && udp.dstport==53' matches 6 frame(s), expected 6..∞ [claim: each of the 3 CDN names is resolved twice (A), once and again after its TTL has expired]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==0 && dns.qry.type==28 && ip.src==198.51.100.163' matches 6 frame(s), expected 6..∞ [claim: an AAAA query before every A query (RFC 8305 section 3)]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==0' matches 12 frame(s) with 3 distinct dns.qry.name value(s), expected 3..∞ [claim: 3 distinct CDN names]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==1 && dns.flags.rcode==0 && dns.count.answers==8 && ip.src==198.51.100.162' matches 6 frame(s), expected 6..∞ [claim: every A answer carries CDN_RECORDS=8 A records, the most a Route 53 multivalue answer returns]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==1 && dns.a && dns.resp.ttl==60' matches 6 frame(s), expected 6..∞ [claim: the A records carry the load balancer's TTL, CDN_TTL=60 s]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.a && (dns.resp.ttl > 60 || dns.resp.ttl < 60)' matches 0 frame(s), expected 0..0 [claim: no A answer carries another TTL (minimal responses: no authority or additional records)]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==1 && dns.qry.name==\"www.shop.cdn.invalid\" && dns.a' matches 2 frame(s) with 12 distinct dns.a value(s), expected 12..∞ [claim: the address set rotates: the second lookup of a name returns 4 addresses the first did not, 12 distinct over 2 lookups]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==1 && dns.qry.name==\"api.app.cdn.invalid\" && dns.a' matches 2 frame(s) with 12 distinct dns.a value(s), expected 12..∞ [claim: every name rotates the same way (12 distinct addresses over 2 lookups)]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.flags.response==1 && dns.count.answers>=5 && ip.dst==198.51.100.163' matches 6 frame(s), at most 6 in any 120 s window, expected 3..∞ in 120 s [claim: 3 or more multi-record answers reach the workstation within 120 s (one lookup round of 3 names)]"
+   },
+   {
+    "ok": true,
+    "check": "'dns' matches 24 frame(s), expected 24..∞; 2 distinct source(s), expected >= 2 [claim: queries and answers in both directions]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.qry.name && !(dns.qry.name matches \"\\\\.invalid$\")' matches 0 frame(s), expected 0..0 [claim: every queried name is under .invalid (safety rule 3)]"
+   },
+   {
+    "ok": true,
+    "check": "'dns.a && !(dns.a==203.0.113.0/24) && !(dns.a==198.51.100.162)' matches 0 frame(s), expected 0..0 [claim: every answered address is a TEST-NET-3 stand-in for a CDN edge (RFC 5737)]"
+   },
+   {
+    "ok": true,
+    "check": "'tcp' matches 0 frame(s), expected 0..0 [claim: the trace holds DNS only]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 24,
+  "linktype": "ether",
+  "duration": "61.233068 seconds",
+  "sha256": "2c8715dff03d6b5464735fbc3ef2ccf2661a9c862986329af384c67f7f7c03f4"
+ },
+ "rdp-tls.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "70 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'cotp.type==0x0e && ip.src==198.51.100.163 && tcp.dstport==3389' matches 1 frame(s), expected 1..∞ [claim: rdesktop sends an X.224 Connection Request ([MS-RDPBCGR] 2.2.1.1)]"
+   },
+   {
+    "ok": true,
+    "check": "'rdp.negReq.requestedProtocols' matches 1 frame(s), expected 1..∞ [claim: the request carries an RDP Negotiation Request that offers TLS]"
+   },
+   {
+    "ok": true,
+    "check": "'cotp.type==0x0d && ip.src==198.51.100.162 && tcp.srcport==3389' matches 1 frame(s), expected 1..∞ [claim: xrdp answers with an X.224 Connection Confirm]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==1 && tcp.dstport==3389 && !tls.handshake.extensions_server_name' matches 1 frame(s), expected 1..∞ [claim: the ClientHello carries no server_name: the client connects by address (RFC 6066 section 3) [cleartext field: ClientHello extensions]]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.extensions_server_name' matches 0 frame(s), expected 0..0 [claim: no server_name anywhere in the trace]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==2 && tls.handshake.version==0x0303 && tcp.srcport==3389' matches 1 frame(s), expected 1..∞ [claim: xrdp pins TLS 1.2 (ssl_protocols=TLSv1.2) [cleartext field: ServerHello version]]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==2 && tls.handshake.extensions.supported_version==0x0304' matches 0 frame(s), expected 0..0 [claim: no TLS 1.3 negotiated, so the certificate stays readable]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==11 && tcp.srcport==3389 && !(x509af.extension.id==2.5.29.17)' matches 1 frame(s), expected 1..∞ [claim: the server certificate has no subjectAltName extension (OID 2.5.29.17), like a host-generated RDP certificate [cleartext field: Certificate]]"
+   },
+   {
+    "ok": true,
+    "check": "'x509af.extension.id==2.5.29.17' matches 0 frame(s), expected 0..0 [claim: no certificate in the trace carries subjectAltName]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.record.content_type==23 && tcp.port==3389' matches 43 frame(s), expected 2..∞; 2 distinct source(s), expected >= 2 [claim: the session continues encrypted in both directions [record header: content type 23]]"
+   },
+   {
+    "ok": true,
+    "check": "'rdp.rt_cookie contains \"mstshash=Administrator\"' matches 1 frame(s), expected 1..∞ [claim: the cookie names Windows' built-in account, no credential (safety rule 5)]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 70,
+  "linktype": "ether",
+  "duration": "7.874884 seconds",
+  "sha256": "a049bfbd09f0c7cd7ff4b3335586da89f527e0ac7ad54789cc40239b561f0406"
+ },
+ "tls-nosni.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "45 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==1 && ip.src==198.51.100.163 && tcp.dstport==8443 && !tls.handshake.extensions_server_name' matches 3 frame(s), expected 3..∞ [claim: 3 ClientHellos to the appliance UI on 8443, none with a server_name: curl reaches it by address (RFC 6066 section 3) [cleartext field: ClientHello extensions]]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==1 && tcp.dstport==8443' matches 3 frame(s) with 3 distinct tcp.stream value(s), expected 3..∞ [claim: one TLS connection per page (/, /login, /api/status)]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.extensions_server_name' matches 0 frame(s), expected 0..0 [claim: no server_name anywhere in the trace]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==2 && tls.handshake.version==0x0303 && tcp.srcport==8443' matches 3 frame(s), expected 3..∞ [claim: the appliance pins TLS 1.2 [cleartext field: ServerHello version]]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.handshake.type==11 && tcp.srcport==8443 && !(x509af.extension.id==2.5.29.17)' matches 3 frame(s), expected 3..∞ [claim: the appliance certificate is self-signed with no subjectAltName (OID 2.5.29.17) [cleartext field: Certificate]]"
+   },
+   {
+    "ok": true,
+    "check": "'x509af.extension.id==2.5.29.17' matches 0 frame(s), expected 0..0 [claim: no certificate in the trace carries subjectAltName]"
+   },
+   {
+    "ok": true,
+    "check": "'tls.record.content_type==23 && tcp.port==8443' matches 6 frame(s), expected 6..∞; 2 distinct source(s), expected >= 2 [claim: each request and response travels encrypted [record header: content type 23]]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 45,
+  "linktype": "ether",
+  "duration": "0.037564 seconds",
+  "sha256": "1be8ccb3501b14730caf9e95488fccb97df7188d20fd42ec03dc025572b7e373"
+ },
+ "http-exe-download.pcap": {
+  "checks": [
+   {
+    "ok": true,
+    "check": "link type ether (Ethernet, Linux cooked or raw IP)"
+   },
+   {
+    "ok": true,
+    "check": "30 frames (1..10000)"
+   },
+   {
+    "ok": true,
+    "check": "'http.request.method==\"GET\" && ip.src==198.51.100.163 && http.request.uri==\"/downloads/\"' matches 1 frame(s), expected 1..∞ [claim: the browser opens the vendor download page first]"
+   },
+   {
+    "ok": true,
+    "check": "'http.request.method==\"GET\" && ip.src==198.51.100.163 && http.request.uri matches \"\\\\.exe$\"' matches 2 frame(s), expected 2..∞ [claim: then downloads the installer and the update (.exe) over plain HTTP]"
+   },
+   {
+    "ok": true,
+    "check": "'http.request && http.user_agent contains \"Chrome/120.0.0.0\" && http.accept_language' matches 3 frame(s), expected 3..∞ [claim: every request carries normal browser headers (Chrome on Windows User-Agent, Accept-Language)]"
+   },
+   {
+    "ok": true,
+    "check": "'http.request && http.referer contains \"/downloads/\"' matches 2 frame(s), expected 2..∞ [claim: each download is referred by the download page]"
+   },
+   {
+    "ok": true,
+    "check": "'http.response.code==200 && ip.src==198.51.100.162 && http.content_type==\"application/octet-stream\"' matches 2 frame(s), expected 2..∞ [claim: the server answers each download with 200 and nginx's mime type for .exe, application/octet-stream]"
+   },
+   {
+    "ok": true,
+    "check": "'http.response.code==200 && http.file_data[0:2]==4d:5a' matches 2 frame(s), expected 2..∞ [claim: each download body starts with the DOS/PE magic MZ]"
+   },
+   {
+    "ok": true,
+    "check": "'http.response.code==200 && frame contains \"LAB-INERT-STUB\"' matches 2 frame(s), expected 2..∞ [claim: each body is the inert stub: MZ then a text label, no PE header, no code (safety rule 2)]"
+   },
+   {
+    "ok": true,
+    "check": "'http.response && frame contains \"Content-Disposition: attachment\"' matches 2 frame(s), expected 2..∞ [claim: each download is sent as an attachment with its file name]"
+   },
+   {
+    "ok": true,
+    "check": "'ip.src && !(ip.src==198.51.100.160/27)' matches 0 frame(s), expected 0..0 [claim: no source address outside the lab /27 appears (isolated network)]"
+   }
+  ],
+  "frames": 30,
+  "linktype": "ether",
+  "duration": "0.021412 seconds",
+  "sha256": "6ca344f319519d1bb13ef6a348ee79cc6c43bb3ecf5f04b3b0e6dd96d0983137"
+ }
+}

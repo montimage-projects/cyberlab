@@ -1,0 +1,174 @@
+{
+  "traces": {
+    "driveby-html-compiler.pcap": [
+      {
+        "filter": "http.request.uri contains \"update.hta\"",
+        "min": 1,
+        "claim": "GET of the HTA drive-by page"
+      },
+      {
+        "filter": "http.response.code == 200",
+        "min": 1,
+        "claim": "server serves the HTA"
+      },
+      {
+        "filter": "frame contains \"application/hta\"",
+        "min": 1,
+        "claim": "HTA content type on the wire (T1189 HTML Exploit I marker)"
+      },
+      {
+        "filter": "frame contains \"WScript.Shell\"",
+        "min": 1,
+        "claim": "WScript.Shell object in the HTA body"
+      },
+      {
+        "filter": "http",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "HTTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "driveby-exe-download.pcap": [
+      {
+        "filter": "http.request.uri contains \".exe\"",
+        "min": 1,
+        "claim": "GET of the executable payload"
+      },
+      {
+        "filter": "http.response.code == 200",
+        "min": 1,
+        "claim": "executable delivered"
+      },
+      {
+        "filter": "frame contains \"application/x-msdownload\"",
+        "min": 1,
+        "claim": "executable content type on the wire (T1189 HTML Exploit II marker)"
+      },
+      {
+        "filter": "frame contains \"INERT lab stub\"",
+        "min": 1,
+        "claim": "inert MZ stub body (no real executable)"
+      },
+      {
+        "filter": "http",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "HTTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "webshell.pcap": [
+      {
+        "filter": "http.request.uri contains \"cmd=\"",
+        "min": 1,
+        "claim": "web-shell command parameter in a request URI"
+      },
+      {
+        "filter": "frame contains \"cmd=\"",
+        "min": 2,
+        "claim": "cmd= on the wire in both the GET URIs and the POST body"
+      },
+      {
+        "filter": "http.response.code == 200",
+        "min": 1,
+        "claim": "web shell responds"
+      },
+      {
+        "filter": "frame contains \"uid=0(root)\"",
+        "min": 1,
+        "claim": "canned web-shell output string (T1505.003 marker)"
+      },
+      {
+        "filter": "http",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "HTTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "phish-link-download.pcap": [
+      {
+        "filter": "http.request.uri contains \".exe\"",
+        "min": 1,
+        "claim": "payload download via the phishing link"
+      },
+      {
+        "filter": "http.request.uri contains \"login\"",
+        "min": 1,
+        "claim": "cloned login page fetched first"
+      },
+      {
+        "filter": "frame contains \"invoice.pdf.exe\"",
+        "min": 1,
+        "claim": "double-extension payload name on the wire (T1566.002 marker)"
+      },
+      {
+        "filter": "http.response.code == 200",
+        "min": 1,
+        "claim": "the login page and the payload are served"
+      },
+      {
+        "filter": "http",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "HTTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "benign-browse.pcap": [
+      {
+        "filter": "http.request.method == \"GET\"",
+        "min": 2,
+        "claim": "ordinary browsing"
+      },
+      {
+        "filter": "http.response.code == 200",
+        "min": 1,
+        "claim": "pages served"
+      },
+      {
+        "filter": "http.request.uri contains \".exe\"",
+        "max": 0,
+        "claim": "no executable download"
+      },
+      {
+        "filter": "frame contains \"cmd=\"",
+        "max": 0,
+        "claim": "no web-shell command"
+      },
+      {
+        "filter": "frame contains \"application/hta\"",
+        "max": 0,
+        "claim": "no HTA served"
+      },
+      {
+        "filter": "http",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "HTTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ]
+  }
+}

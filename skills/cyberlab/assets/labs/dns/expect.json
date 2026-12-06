@@ -1,0 +1,67 @@
+{
+  "max_frames": 20000,
+  "traces": {
+    "dns-fastflux.pcap": [
+      {
+        "filter": "dns.flags.response == 1 && dns.qry.name == \"www.flux.invalid\" && dns.resp.ttl <= 30",
+        "min": 10,
+        "claim": "answers carry TTL 30"
+      },
+      {
+        "filter": "dns.flags.response == 1 && dns.count.answers >= 5",
+        "min": 10,
+        "claim": "5 A records per answer"
+      },
+      {
+        "filter": "dns.flags.response == 1 && dns.a",
+        "distinct": "dns.a",
+        "min": 15,
+        "claim": "the A set rotates (many distinct addresses)"
+      },
+      {
+        "filter": "dns",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "queries and answers in both directions"
+      },
+      {
+        "filter": "dns.flags.response == 0 && ip.src == 198.51.100.140 && dns.qry.name == \"www.flux.invalid\"",
+        "min": 15,
+        "claim": "15 A queries for the flux name, one a second"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "dns-benign.pcap": [
+      {
+        "filter": "dns.flags.response == 1 && dns.qry.name == \"www.corp.invalid\"",
+        "min": 5,
+        "claim": "5 rounds of www.corp.invalid lookups, all answered"
+      },
+      {
+        "filter": "dns",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "queries and answers in both directions"
+      },
+      {
+        "filter": "dns.flags.response == 1 && dns.resp.ttl < 300",
+        "max": 0,
+        "claim": "normal TTLs (3600/86400)"
+      },
+      {
+        "filter": "dns.qry.name contains \"flux\"",
+        "max": 0,
+        "claim": "no lookup of the flux zone"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ]
+  }
+}

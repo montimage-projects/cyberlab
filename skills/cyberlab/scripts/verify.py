@@ -63,6 +63,26 @@ Fields given to count_field and distinct must be dissected fields: tshark cannot
 Any other key fails the check (a misspelt "windows" would otherwise be ignored).
 Relations between fields are plain tshark filters: "ftp.active.cip != ip.src" (a PORT naming another
 host), "ip.src != 10.0.0.2" (a spoofed source).
+Fidelity (reimplementation labs, issue #78): a lab whose generator reimplements a tool from its
+source asserts each wire marker against the cited source, not against its own output:
+  "reimplementation": {"tool": "owner/repo", "source": "<url at a commit>", "traces": ["attack.pcap"]}
+  "fidelity": {"attack.pcap": [
+     {"field": "tls.handshake.random", "filter": "tls.handshake.type == 2", "check": "not_all_zero",
+      "source_url": "https://github.com/o/r/blob/<commit>/server.go", "source_lines": "59-60",
+      "claim": "ServerHello random: rand.Read(ab)"}]}
+  Every trace listed in reimplementation.traces needs at least one entry, and every entry needs
+  field (except present/absent), check, source_url pinned to a commit (7-40 hex digits in the URL
+  path or a ref= parameter, never a branch) and source_lines ("59-66" or "18-25,103"); otherwise
+  verify fails. Checks, on the field's values in the frames matching filter (default: the field):
+    equals E            every value equals E          length N / length_min N   every value's length
+    matches_regex R     every value matches R         not_all_zero              no value is all zero
+    not_constant_across_runs   the values are not all equal: across this trace and the traces named
+                        in "runs" (first value of each), or across this trace's values when no runs
+                        are given. A "random" field is checked for randomness this way, never for a value.
+    present / absent    the filter matches at least one frame / no frame
+  Value options: "occurrence": "first" (only the first value), "slice": [a, b] (bytes a..b of a byte
+  field), "decode": "ascii" (byte field as latin-1 text), "extract": R (regex group 1 of the value),
+  "unit": "bytes" (length of a byte field in bytes, not hex digits).
 Prints PASS/FAIL lines, writes <dir>/out/verify.json, exits 0 when everything passed,
 2 when a check failed, 1 on a usage or input error.
 """
@@ -70,6 +90,7 @@ import argparse
 import ipaddress
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -184,6 +205,183 @@ def max_in_window(rows, width):
     return best
 
 
+FIDELITY_KEYS = {"field", "filter", "check", "expected", "source_url", "source_lines", "claim", "runs",
+                 "occurrence", "slice", "decode", "extract", "unit"}
+FIDELITY_CHECKS = {"equals", "length", "length_min", "matches_regex", "not_all_zero",
+                   "not_constant_across_runs", "present", "absent"}
+PINNED_URL = re.compile(r"^https://\S*?(?:/(?:blob|raw|tree|commit|blame|archive)/[0-9a-f]{7,40}(?:[/.]|$)"
+                        r"|raw\.githubusercontent\.com/[^/]+/[^/]+/[0-9a-f]{7,40}/"
+                        r"|/\+/[0-9a-f]{7,40}/|[?&](?:ref|h|id|rev)=[0-9a-f]{7,40}(?:&|#|$))")
+SOURCE_LINES = re.compile(r"^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$")
+AGG = "\x1f"
+
+
+def fidelity_problems(entry):
+    """What makes a fidelity entry unusable: a missing or unpinned citation, an unknown check or key."""
+    if not isinstance(entry, dict):
+        return ["entry is not an object"]
+    probs = []
+    extra = sorted(set(entry) - FIDELITY_KEYS)
+    if extra:
+        probs.append(f"unknown key(s) {', '.join(extra)}")
+    check = entry.get("check")
+    if check not in FIDELITY_CHECKS:
+        probs.append(f"check {check!r} is not one of {', '.join(sorted(FIDELITY_CHECKS))}")
+    if check not in ("present", "absent") and not isinstance(entry.get("field"), str):
+        probs.append("no field")
+    if check in ("present", "absent") and not isinstance(entry.get("filter"), str):
+        probs.append("present/absent need a filter")
+    if check in ("equals", "length", "length_min", "matches_regex") and "expected" not in entry:
+        probs.append(f"{check} needs expected")
+    url = entry.get("source_url")
+    if not isinstance(url, str) or not url:
+        probs.append("no source_url: every claimed marker must cite the tool's source")
+    elif not PINNED_URL.search(url):
+        probs.append(f"source_url {url} is not pinned to a commit (a branch or tag can move)")
+    lines = entry.get("source_lines")
+    if not isinstance(lines, str) or not SOURCE_LINES.match(lines):
+        probs.append("source_lines must name the cited lines, e.g. \"59-66\"")
+    sl = entry.get("slice")
+    if sl is not None and not (isinstance(sl, list) and len(sl) == 2 and all(isinstance(x, int) and x >= 0 for x in sl)
+                               and sl[0] < sl[1]):
+        probs.append("slice must be [start, end] byte offsets")
+    if entry.get("decode") not in (None, "ascii"):
+        probs.append("decode must be \"ascii\"")
+    if entry.get("occurrence") not in (None, "first", "all"):
+        probs.append("occurrence must be \"first\" or \"all\"")
+    runs = entry.get("runs")
+    if runs is not None and not (isinstance(runs, list) and all(isinstance(r, str) for r in runs)):
+        probs.append("runs must list trace names")
+    for key in ("extract", "expected"):
+        if key == "expected" and check != "matches_regex":
+            continue
+        if isinstance(entry.get(key), str):
+            try:
+                re.compile(entry[key])
+            except re.error as exc:
+                probs.append(f"{key} is not a valid regex ({exc})")
+    return probs
+
+
+def is_hex_bytes(v):
+    return bool(v) and re.fullmatch(r"[0-9a-fA-F]{2}(?::?[0-9a-fA-F]{2})*", v) is not None
+
+
+def field_values(path, flt, field):
+    """Every value of field in the frames matching flt, frame by frame, occurrence by occurrence."""
+    rc, out, err = run(["tshark", "-n", "-r", path, "-Y", flt, "-T", "fields", "-E", "occurrence=a",
+                        "-E", "aggregator=" + AGG, "-e", field])
+    if rc != 0:
+        return None, err.strip().splitlines()[0] if err.strip() else f"tshark exit {rc}"
+    vals = []
+    for line in out.splitlines():
+        vals.extend(v for v in line.split(AGG) if v != "")
+    return vals, None
+
+
+def shape_values(vals, entry):
+    """Apply occurrence, slice, decode and extract to raw tshark values."""
+    if entry.get("occurrence") == "first":
+        vals = vals[:1]
+    out = []
+    for v in vals:
+        if (entry.get("slice") or entry.get("decode")) and is_hex_bytes(v):
+            raw = bytes.fromhex(v.replace(":", ""))
+            if entry.get("slice"):
+                a, b = entry["slice"]
+                raw = raw[a:b]
+            v = raw.decode("latin-1") if entry.get("decode") == "ascii" else raw.hex()
+        elif is_hex_bytes(v) and ":" in v:
+            v = v.replace(":", "")
+        if entry.get("extract"):
+            m = re.search(entry["extract"], v, re.S)
+            if not m:
+                continue
+            v = m.group(1) if m.groups() else m.group(0)
+        out.append(v)
+    return out
+
+
+def all_zero(v):
+    s = re.sub(r"\\x|[:\s]", "", v)
+    return re.fullmatch(r"0*", s) is not None
+
+
+def value_length(v, entry):
+    return len(v) // 2 if entry.get("unit") == "bytes" and is_hex_bytes(v) else len(v)
+
+
+def fidelity_verdict(entry, vals, run_vals=None):
+    """(ok, detail) for one entry given its shaped values (and the first value of each run trace)."""
+    check, exp = entry["check"], entry.get("expected")
+    if check == "present":
+        return bool(vals), f"{len(vals)} matching frame(s), expected at least 1"
+    if check == "absent":
+        return not vals, f"{len(vals)} matching frame(s), expected none"
+    if not vals:
+        return False, "no value found in the trace"
+    shown = ", ".join(sorted(set(vals))[:3]) + (" ..." if len(set(vals)) > 3 else "")
+    if check == "equals":
+        bad = [v for v in vals if str(v).lower() != str(exp).lower()]
+        return not bad, f"{len(vals)} value(s) ({shown}), expected all == {exp}"
+    if check in ("length", "length_min"):
+        lens = sorted({value_length(v, entry) for v in vals})
+        ok = all((n == int(exp)) if check == "length" else (n >= int(exp)) for n in lens)
+        return ok, f"length(s) {', '.join(map(str, lens))}, expected {'==' if check == 'length' else '>='} {exp}"
+    if check == "matches_regex":
+        bad = [v for v in vals if not re.search(exp, v)]
+        return not bad, f"{len(vals)} value(s) ({shown}), {len(bad)} not matching /{exp}/"
+    if check == "not_all_zero":
+        zeros = sum(1 for v in vals if all_zero(v))
+        return zeros == 0, f"{len(vals)} value(s), {zeros} all-zero"
+    if check == "not_constant_across_runs":
+        samples = vals[:1] + list(run_vals or []) if run_vals is not None else vals
+        if len(samples) < 2:
+            return False, "needs 2 samples (a second run in runs, or 2 values in this trace)"
+        return len(set(samples)) > 1, f"{len(samples)} sample(s), {len(set(samples))} distinct"
+    return False, f"unknown check {check}"
+
+
+def check_fidelity(lab, name, path, entries, res):
+    """Evaluate a trace's fidelity entries; each result goes through res(ok, text)."""
+    for e in entries:
+        probs = fidelity_problems(e)
+        label = (e.get("field") or e.get("filter") or "?") if isinstance(e, dict) else "?"
+        if probs:
+            res(False, f"fidelity {label}: {'; '.join(probs)}")
+            continue
+        flt = e.get("filter") or e["field"]
+        if e["check"] in ("present", "absent"):
+            rows, err = matches(path, flt)
+            vals = [] if rows is None else [1] * len(rows)
+        else:
+            raw, err = field_values(path, flt, e["field"])
+            vals = None if raw is None else shape_values(raw, e)
+        if err:
+            res(False, f"fidelity {label}: tshark rejects '{flt}' or '{e.get('field')}': {err}")
+            continue
+        run_vals = None
+        if e["check"] == "not_constant_across_runs" and e.get("runs"):
+            run_vals = []
+            for other in e["runs"]:
+                opath = os.path.join(lab, "out", other)
+                if not os.path.isfile(opath):
+                    err = f"run trace {other} not found in out/"
+                    break
+                raw, err = field_values(opath, flt, e["field"])
+                if err:
+                    break
+                run_vals.extend(shape_values(raw, e)[:1])
+            if err:
+                res(False, f"fidelity {label}: {err}")
+                continue
+        ok, detail = fidelity_verdict(e, vals, run_vals)
+        what = f"fidelity {label} {e['check']}: {detail}; source {e['source_url']} lines {e['source_lines']}"
+        if e.get("claim"):
+            what += f" [claim: {e['claim']}]"
+        res(ok, what)
+
+
 def rows_before(rows, ref_rows):
     """Rows before the first reference frame; none when the reference is absent."""
     if not ref_rows:
@@ -233,6 +431,16 @@ def main():
     if not isinstance(traces, dict) or not traces:
         die(f"{exp_path} has no \"traces\" object. Example: {{\"traces\": {{\"capture.pcap\": [{{\"filter\": \"tcp.port == 6379\"}}]}}}}")
     max_frames = int(exp.get("max_frames", 10000))
+    fidelity = exp.get("fidelity", {})
+    reimpl = exp.get("reimplementation")
+    if not isinstance(fidelity, dict):
+        die(f"{exp_path}: \"fidelity\" must map trace names to lists of entries.")
+    if reimpl is not None and not (isinstance(reimpl, dict) and isinstance(reimpl.get("traces", []), list)):
+        die(f"{exp_path}: \"reimplementation\" must be an object with a \"traces\" list.")
+    reimpl_traces = set((reimpl or {}).get("traces", []))
+    stray = sorted((set(fidelity) | reimpl_traces) - set(traces))
+    if stray:
+        die(f"{exp_path}: fidelity or reimplementation names trace(s) with no expectations: {', '.join(stray)}.")
     names = a.trace or list(traces)
     unknown = [n for n in names if n not in traces]
     if unknown:
@@ -402,6 +610,13 @@ def main():
             if e.get("claim"):
                 what += f" [claim: {e['claim']}]"
             res(ok, what)
+        entries = fidelity.get(name, [])
+        if name in reimpl_traces and not entries:
+            res(False, "reimplementation trace has no fidelity entry: cite the source of each wire marker it claims")
+        if entries and not isinstance(entries, list):
+            res(False, "fidelity entries must be a list")
+        elif entries:
+            check_fidelity(a.lab, name, path, entries, res)
     out_path = os.path.join(a.lab, "out", "verify.json")
     try:
         merged = json.load(open(out_path)) if os.path.isfile(out_path) else {}

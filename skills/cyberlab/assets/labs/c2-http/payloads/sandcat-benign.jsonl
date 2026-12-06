@@ -1,0 +1,6 @@
+# Normal HTTP browsing of the same intranet C2-stub server (port 8888): the same-protocol benign
+# baseline for the sandcat mode. Normal GET requests with a Firefox UA; no POST /beacon, no Caldera UA.
+{"name":"home","method":"GET","path":"/","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64; rv:115.0) Gecko/20100101 Firefox/115.0"}}
+{"name":"index","method":"GET","path":"/index.html","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64; rv:115.0) Gecko/20100101 Firefox/115.0"}}
+{"name":"favicon","method":"GET","path":"/favicon.ico","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64; rv:115.0) Gecko/20100101 Firefox/115.0"}}
+{"name":"home2","method":"GET","path":"/","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64; rv:115.0) Gecko/20100101 Firefox/115.0"}}

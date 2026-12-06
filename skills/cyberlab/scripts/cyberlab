@@ -13,8 +13,13 @@
 #                                 and traces, to find one to continue (default: the current
 #                                 directory, plus $CYBERLAB_HOME or ~/.cache/cyberlab, where
 #                                 versions before 1.3.0 put labs)
-#   new <dir> --from <template>   copy a template into a lab directory (keeps an existing
-#                                 mission.md and expect.json; refuses an existing lab)
+#   new <dir> --from <template> [--subnet auto|keep|<cidr>] [--addressing private-to-outside]
+#                                 copy a template into a lab directory (keeps an existing
+#                                 mission.md and expect.json; refuses an existing lab); auto (default)
+#                                 moves a one-subnet lab to a TEST-NET block no Docker network or
+#                                 sibling lab uses, rewriting its addresses in the lab's files;
+#                                 --addressing private-to-outside adds private-alias.sh (RFC 1918
+#                                 client alias to a fake-WAN server, references/lab-authoring.md)
 #   check <lab>                   isolation policy check of the lab's resolved compose file
 #   run <lab> <mode> [--live-payload]
 #                                 policy check, up, runtime isolation check, wait for the
@@ -34,6 +39,10 @@
 #                                 derive verified traces under capture profiles (checksum-bad,
 #                                 pcapng, snaplen-N, ts-ns) into out/profiles/<profile>/;
 #                                 profile --list names them (references/capture-profiles.md)
+#   export <lab> <dir> [trace.pcap]...
+#                                 copy verified traces to a shared folder, each with its provenance,
+#                                 document, own <trace>.verify.json and capture profiles, and merge
+#                                 <dir>/verify.json (what the rule skills' test_rule.sh reads)
 #   down <lab> [--images]         tear one lab down; --images also removes the images compose
 #                                 built for it (pulled images and the tools image are kept)
 #   status [lab]                  containers, networks, volumes and built images of every cyberlab
@@ -152,9 +161,11 @@ cmd_labs() { # [dir]...: mission labs (dirs holding mission.md) with goal, scope
 }
 
 cmd_new() {
-  local dir="${1:-}" from=""; [ $# -gt 0 ] && shift
-  [ -n "$dir" ] || die "usage: cyberlab new <dir> --from <template>"
-  while [ $# -gt 0 ]; do case "$1" in --from) from="${2:-}"; shift 2;; *) die "new: unknown option '$1'.";; esac; done
+  local dir="${1:-}" from="" subnet=auto addressing=""; [ $# -gt 0 ] && shift
+  [ -n "$dir" ] || die "usage: cyberlab new <dir> --from <template> [--subnet auto|keep|<cidr>]"
+  while [ $# -gt 0 ]; do case "$1" in --from) from="${2:-}"; shift 2;; --subnet) subnet="${2:-}"; shift 2;; --addressing) addressing="${2:-}"; shift 2;; *) die "new: unknown option '$1'.";; esac; done
+  case "$addressing" in ""|private-to-outside) ;; *) die "new: --addressing takes private-to-outside.";; esac
+  case "$subnet" in auto|keep) ;; *[!0-9./]*|"") die "new: --subnet takes auto, keep or a CIDR such as 198.51.100.32/27.";; esac
   local list; list="$(ls "$SKILL_DIR/assets/labs" | tr '\n' ' ')"
   [ -n "$from" ] || die "new: missing --from <template>. Templates: $list"
   [ -d "$SKILL_DIR/assets/labs/$from" ] || die "new: no template '$from'. Templates: $list"
@@ -172,6 +183,26 @@ cmd_new() {
   local short; short="$(basename "$dir" | tr '[:upper:]_. ' '[:lower:]---' | tr -cd 'a-z0-9-')"
   sed -i.bak "s/^name: cyberlab-.*/name: cyberlab-$short/" "$dir/docker-compose.yml" && rm -f "$dir/docker-compose.yml.bak"
   echo "PASS new $dir (template $from, project cyberlab-$short). Next: edit it and expect.json, then: cyberlab check $dir"
+  new_subnet "$dir" "$subnet"
+  if [ "$addressing" = private-to-outside ]; then
+    cp "$SKILL_DIR/assets/addressing/private-alias.sh" "$dir/private-alias.sh" || die "new: cannot copy private-alias.sh into $dir." 2
+    grep -q '^- Addressing:' "$dir/mission.md" 2>/dev/null || { [ -f "$dir/mission.md" ] && printf '%s\n' "- Addressing: private-to-outside (private-alias.sh: RFC 1918 client alias to the fake-WAN server)" >> "$dir/mission.md"; }
+    echo "NOTE new addressing private-to-outside: $dir/private-alias.sh copied. In docker-compose.yml give the client and the server cap_add: [NET_ADMIN], an image with iproute2 and the mount ./private-alias.sh:/lab/private-alias.sh:ro; start the client with 'sh /lab/private-alias.sh alias <rfc1918-ip> <server-ip> -- <command>' and the server with 'sh /lab/private-alias.sh route <rfc1918-ip> -- <command>' (references/lab-authoring.md, Private-to-outside addressing)"
+  fi
+}
+
+new_subnet() { # <lab> <auto|keep|cidr>: move a one-subnet lab to a free TEST-NET block (subnet.py)
+  local lab="$1" want="$2" used n
+  [ "$want" = keep ] && { echo "NOTE new subnet: kept the template's (--subnet keep)"; return 0; }
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1 || ! docker image inspect "$TOOLS" >/dev/null 2>&1; then
+    echo "NOTE new subnet: Docker or the tools image is not available, so the template's subnet was kept; check it is free before running two labs"
+    return 0
+  fi
+  used="$(for n in $(docker network ls -q 2>/dev/null); do docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$n" 2>/dev/null; done)"
+  lab="$(abspath "$lab")"
+  local a=(); for n in $used; do a+=(--used "$n"); done
+  tools -v "$lab:/lab" -v "$(dirname "$lab"):/labs:ro" -- python3 /cyberlab/subnet.py --lab /lab --labs-root /labs --self-name "$(basename "$lab")" --want "$want" ${a[@]+"${a[@]}"} ||
+    die "new: the subnet could not be set (above); the lab was copied with the template's subnet." 2
 }
 
 cmd_check() { # checks the lab once per mode named in expect.json (variables can differ per mode)
@@ -186,7 +217,7 @@ cmd_check() { # checks the lab once per mode named in expect.json (variables can
   local runner_opts="--runner"
   if [ -f "$lab/LIVE-PAYLOAD" ]; then runner_opts="--runner --live-payload"; echo "NOTE check: live-payload lab; also checking the hardening checklist"; fi
   for m in $modes; do
-    if [ "$m" = "-" ]; then unset MODE PCAP; else export MODE="$m" PCAP="$m"; echo "--- mode $m"; fi
+    if [ "$m" = "-" ]; then unset MODE PCAP COMPOSE_PROFILES; else export MODE="$m" PCAP="$m" COMPOSE_PROFILES="$m"; echo "--- mode $m"; fi
     policy "$lab" $runner_opts || rc=2
   done
   return "$rc"
@@ -321,7 +352,7 @@ cmd_run() {
   lab="$(abspath "$lab")"
   [ "$live" = 1 ] && live_payload_preflight
   require_expectation "$lab" "$mode.pcap"
-  export MODE="$mode" PCAP="$mode"
+  export MODE="$mode" PCAP="$mode" COMPOSE_PROFILES="$mode"   # a service with profiles: starts only in the modes it lists
   local runner_opts="--runner"; [ "$live" = 1 ] && runner_opts="--runner --live-payload"
   policy "$lab" $runner_opts || die "the lab breaks the isolation policy (FAIL lines above); it was not started." 2
   local proj; proj="$(project_of "$lab")"
@@ -470,6 +501,20 @@ cmd_profile() { # <lab> <profile>... | --set <name> [trace.pcap]...: derived tra
     --command "cyberlab profile <lab> $(shq "${orig[@]}")" "${a[@]}"
 }
 
+cmd_export() { # <lab> <dir> [trace.pcap]...: verified traces and their sidecars to a shared folder
+  [ $# -ge 2 ] || die "usage: cyberlab export <lab> <dir> [trace.pcap]..."
+  local lab="$1" dest="$2"; shift 2
+  [ -f "$lab/expect.json" ] || die "no $lab/expect.json: export takes a cyberlab lab."
+  [ -d "$lab/out" ] || die "no $lab/out: generate and verify a trace first (cyberlab run or craft)."
+  local a=() t; for t in "$@"; do
+    case "$t" in */*|.*|*[!A-Za-z0-9._-]*|"") die "export: '$t' must be a trace name in out/, e.g. attack.pcap.";; *.pcap) ;; *) die "export: '$t' must end in .pcap.";; esac
+    a+=(--trace "$t"); done
+  mkdir -p "$dest" || die "export: cannot create $dest."
+  need_docker; need_tools
+  lab="$(abspath "$lab")"; dest="$(abspath "$dest")"
+  tools -v "$lab:/lab:ro" -v "$dest:/dest" -- python3 /cyberlab/export.py --lab /lab --dest /dest ${a[@]+"${a[@]}"}
+}
+
 cmd_down() {
   local lab="" rmi=() proj="" left
   while [ $# -gt 0 ]; do case "$1" in --images) rmi=(--rmi local); shift;; -*) die "down: unknown option '$1'.";; *) [ -z "$lab" ] || die "usage: cyberlab down <lab> [--images]"; lab="$1"; shift;; esac; done
@@ -480,7 +525,8 @@ cmd_down() {
     case "$proj" in cyberlab-*) ;; *) die "cannot read the lab's project name (got '$proj'); nothing was removed." 2;; esac
   fi
   # --rmi local removes only the images compose built for this lab, never pulled ones
-  (cd "$lab" && docker compose down -v --remove-orphans ${rmi[@]+"${rmi[@]}"}) || die "docker compose down failed in $lab." 2
+  # --profile '*': a service gated to some modes by compose profiles goes down too
+  (cd "$lab" && docker compose --profile '*' down -v --remove-orphans ${rmi[@]+"${rmi[@]}"}) || die "docker compose down failed in $lab." 2
   if [ -n "$proj" ]; then
     # Compose before v5.5.1 keeps the untagged images a rebuild left behind: remove what the project still labels
     left="$(docker image ls -aq --filter "label=com.docker.compose.project=$proj" | sort -u)"
@@ -543,7 +589,7 @@ c="${1:-}"; [ $# -gt 0 ] && shift
 case "$c" in
   doctor) cmd_doctor "$@";; build) cmd_build "$@";; templates) cmd_templates;; labs) cmd_labs "$@";; new) cmd_new "$@";;
   check) cmd_check "$@";; run) cmd_run "$@";; craft) cmd_craft "$@";; verify) cmd_verify "$@";; doc) cmd_doc "$@";;
-  profile) cmd_profile "$@";;
+  profile) cmd_profile "$@";; export) cmd_export "$@";;
   down) cmd_down "$@";; status) cmd_status "$@";; nuke) cmd_nuke "$@";;
   -h|--help|help) usage;;
   "") usage; exit 1;;

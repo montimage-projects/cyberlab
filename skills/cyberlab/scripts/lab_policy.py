@@ -51,6 +51,7 @@ SVC_KEYS = {"image", "build", "command", "entrypoint", "environment", "working_d
             "depends_on", "healthcheck", "labels", "hostname", "expose", "tmpfs", "read_only",
             "init", "stop_grace_period", "stop_signal", "platform", "pull_policy", "stdin_open",
             "tty", "cap_add", "cap_drop", "networks", "network_mode", "volumes", "restart",
+            "profiles",   # compose profiles: cyberlab run sets COMPOSE_PROFILES=<mode>, so a service runs only in its modes
             # live-payload hardening knobs (always allowed; required only under --live-payload)
             "security_opt", "mem_limit", "pids_limit", "cpus", "shm_size"}
 BUILD_KEYS = {"context", "dockerfile", "args", "target"}

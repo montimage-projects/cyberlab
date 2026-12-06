@@ -248,6 +248,21 @@ class CaptureProfiles(unittest.TestCase):
         self.lab.add("allcut.pcap", lambda p: self.cut_first(p, 40, every=True))
         self.assertEqual(self.run_main("--profile", "checksum-bad", "--trace", "allcut.pcap"), 2)
 
+    def test_checksum_bad_skips_a_trace_with_no_tcp_or_udp(self):
+        """An ARP-only trace (an nmap -sn sweep) has nothing to rewrite: SKIP, not FAIL (issue #80)."""
+        arp = (b"\xff" * 6 + b"\x02\x00\x00\x00\x00\x01" + b"\x08\x06" + b"\x00\x01\x08\x00\x06\x04\x00\x01"
+               + b"\x02\x00\x00\x00\x00\x01" + bytes([198, 51, 100, 2]) + b"\x00" * 6 + bytes([198, 51, 100, 3]))
+        ts = cp.read_pcap(self.tcp)[1][0][0]
+        self.lab.add("arp.pcap", lambda p: cp.write_pcap(p, cp.LINKTYPE_ETHERNET, [(ts, arp, len(arp))] * 3, 65535, False))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cp.main(["--lab", self.lab.dir, "--set", "rule-test", "--trace", "arp.pcap"])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("SKIP checksum-bad arp.pcap: no TCP/UDP to rewrite", out.getvalue())
+        self.assertIn("1 skipped: profile not applicable", out.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(self.lab.dir, "out", "profiles", "checksum-bad", "arp.pcap")))
+        self.assertTrue(os.path.exists(os.path.join(self.lab.dir, "out", "profiles", "pcapng", "arp.pcapng")))
+
     def cut_first(self, path, n, every=False):
         lt, frames = cp.read_pcap(self.tcp)
         cut = [(ts, d[:n] if every or i == 0 else d, o) for i, (ts, d, o) in enumerate(frames)]

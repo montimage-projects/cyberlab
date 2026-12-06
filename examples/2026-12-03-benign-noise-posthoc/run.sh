@@ -8,13 +8,16 @@
 #   (security-rule-generator PR #104, commit f5d3212). Out dir defaults to ./out (git-ignored).
 #   TRACES (env) picks the traces to replay; the default is the seven first-pass traces. The second
 #   post-hoc pass ran all eight, the seven plus tls-retry-reset-nat (README.md, *Second post-hoc pass*).
+#   REPLAY (env) is the directory holding snort.rules and suricata.rules; the default is #91's first
+#   batch above. The third pass replayed the US26 batch-3 rules on the four real-tool traces (README.md,
+#   *Third post-hoc pass*).
 # Writes <out>/<engine>/<trace>/ (engine logs, alerts) and prints one TSV line per
 # (engine, trace, gid:sid, alerts), plus "<engine> <trace> - 0" when a trace raised no alert.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRG="$(cd "${1:?usage: run.sh <security-rule-generator checkout> [out dir]}" && pwd)"
 OUT="${2:-$HERE/out}"
-REPLAY="$SRG/examples/2026-12-02-attack-us26/evidence/replay"
+REPLAY="${REPLAY:-$SRG/examples/2026-12-02-attack-us26/evidence/replay}"
 SNORT="$SRG/skills/snort-rule-generator/scripts/snort.sh"
 SURICATA="$SRG/skills/suricata-rule-generator/scripts/suricata.sh"
 TRACES="${TRACES:-win-keepalive tls-retry-reset browser-cdn-burst dns rdp smb internet-scan}"

@@ -1,0 +1,6 @@
+; cdn.invalid: the lab's CDN-style zone (RFC 2606 .invalid). servers.sh adds and rotates the A records of
+; www.shop, img.shop and api.app through nsupdate -l; this file holds only the SOA and NS.
+$TTL 3600
+@   IN SOA ns.cdn.invalid. hostmaster.cdn.invalid. ( 1 3600 600 86400 60 )
+    IN NS  ns.cdn.invalid.
+ns  IN A   198.51.100.162

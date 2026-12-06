@@ -1,0 +1,8 @@
+# Normal HTTP browsing to the nginx web victim: the same-protocol benign baseline for the HTTP C2
+# families (sandcat, covenant, msf-http, regsvr32). None of the attack markers are present.
+{"name":"home","method":"GET","path":"/","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0"}}
+{"name":"index","method":"GET","path":"/index.html","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0"}}
+{"name":"style","method":"GET","path":"/assets/style.css","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0"}}
+{"name":"search","method":"GET","path":"/search?q=network+monitoring","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0"}}
+{"name":"api","method":"GET","path":"/api/v1/status","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0","Accept":"application/json"}}
+{"name":"account","method":"POST","path":"/account/login","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0","Content-Type":"application/x-www-form-urlencoded"},"body":"user=alice&pass=correct-horse"}

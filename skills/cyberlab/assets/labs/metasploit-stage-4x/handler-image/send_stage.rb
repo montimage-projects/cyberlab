@@ -27,6 +27,7 @@
 # (plain-source Python vs base64, the length-prefix framing), not a working compromise. The target
 # side (stub_target.py) reads the stage and exits WITHOUT executing it.
 
+require 'securerandom'
 require 'socket'
 
 PORT = Integer(ENV.fetch('STAGE_PORT', '4444'))
@@ -48,8 +49,8 @@ PYTHON_STAGE = <<~'PY'
   HTTP_CONNECTION_URL = None
   HTTP_PROXY = None
   HTTP_USER_AGENT = None
-  PAYLOAD_UUID = '00000000000000000000000000000000'
-  SESSION_GUID = '\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+  PAYLOAD_UUID = ''
+  SESSION_GUID = ''
   SESSION_COMMUNICATION_TIMEOUT = 300
   SESSION_EXPIRATION_TIMEOUT = 604800
   SESSION_RETRY_TOTAL = 3600
@@ -63,9 +64,19 @@ WINDOWS_STAGE = ("MSF-4.15.0-WINDOWS-X86-METERPRETER-STAGE (inert cyberlab marke
 # python/reverse_tcp.rb packs 'N' (big-endian); windows.rb packs 'V' (little-endian DWORD).
 LENGTH_PACK = { 'python-stage' => 'N', 'windows-stage' => 'V' }.freeze
 
+# meterpreter_loader.rb (4.15.0) lines 77-86 patch the empty PAYLOAD_UUID and SESSION_GUID of
+# meterpreter.py per stage: the payload UUID as 32 hex digits (Rex::Text.to_hex of the 16-byte raw
+# UUID; random bytes stand in for generate_payload_uuid here), and for a staged (not stageless)
+# payload a SecureRandom session GUID written as \x escapes. Both differ on every stage.
+def python_stage
+  session_guid = SecureRandom.uuid.gsub(/-/, '').gsub(/(..)/, '\\x\1')
+  PYTHON_STAGE.sub("PAYLOAD_UUID = ''", "PAYLOAD_UUID = '#{SecureRandom.hex(16)}'")
+              .sub("SESSION_GUID = ''", "SESSION_GUID = '#{session_guid}'").b
+end
+
 def stage_for(mode)
   case mode
-  when 'python-stage'  then PYTHON_STAGE.b
+  when 'python-stage'  then python_stage
   when 'windows-stage' then WINDOWS_STAGE
   else nil
   end
@@ -75,8 +86,7 @@ server = TCPServer.new('0.0.0.0', PORT)
 $stdout.sync = true
 puts "Metasploit 4.15.0 reverse_tcp handler emulator listening on #{PORT} (mode #{MODE})"
 
-stage = MODE == 'benign' ? nil : stage_for(MODE)
-abort("unknown mode: #{MODE}") if MODE != 'benign' && stage.nil?
+abort("unknown mode: #{MODE}") if MODE != 'benign' && stage_for(MODE).nil?
 
 # Serve each connection, then keep listening: the handler stays up (like a real listener) so the
 # capture sidecar, which shares this container's network namespace, is torn down by cyberlab rather
@@ -90,6 +100,7 @@ loop do
     client.close
     puts 'benign mode: answered one ordinary request, no stage sent'
   else
+    stage = stage_for(MODE)   # per connection: the Python stage's UUID and session GUID are new each time
     # Metasploit does not send a UUID for the default python/windows reverse_tcp stagers
     # (include_send_uuid == false), so the handler writes the framed stage straight away.
     client.write([stage.bytesize].pack(LENGTH_PACK.fetch(MODE)))   # 4-byte length prefix, per-arch byte order

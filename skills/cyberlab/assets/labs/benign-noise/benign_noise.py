@@ -14,13 +14,16 @@ Usage:
 
 Modes: win-keepalive, tls-retry-reset, browser-cdn-burst, dns (client scenarios);
        rdp, smb, internet-scan (internet scenarios); tls-retry-reset-nat (home scenario, designed
-       after the first post-hoc replay of the #91 rules: mechanism.md, *Second-pass variant*).
+       after the first post-hoc replay of the #91 rules: mechanism.md, *Second-pass variant*);
+       dns-cdn, rdp-tls, tls-nosni, http-exe-download (real-tool scenarios: the workstation runs dig,
+       rdesktop or curl against BIND, xrdp or nginx; issue #77, mechanism.md, *Real-tool scenarios*).
 Every default is cited in mechanism.md (knob table); a knob that is set but unusable fails the run.
 """
 import os
 import select
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -28,7 +31,10 @@ import time
 CLIENT_MODES = ("win-keepalive", "tls-retry-reset", "browser-cdn-burst", "dns")
 INTERNET_MODES = ("rdp", "smb", "internet-scan")
 HOME_MODES = ("tls-retry-reset-nat",)
-MODES = CLIENT_MODES + INTERNET_MODES + HOME_MODES
+# Real-tool scenarios (issue #77): the workstation drives a real client (dig, rdesktop, curl) against a real
+# server (BIND, xrdp, nginx) and the trace reproduces a false-positive class measured on US26 batch 3.
+REAL_TOOL_MODES = ("dns-cdn", "rdp-tls", "tls-nosni", "http-exe-download")
+MODES = CLIENT_MODES + INTERNET_MODES + HOME_MODES + REAL_TOOL_MODES
 INTERNET_SOURCES = ("internet-1", "internet-2", "internet-3")
 # Five devices behind one home NAT router: the median number of devices on a home 2.4 GHz network
 # (Grover et al., IMC 2013; mechanism.md, *Second-pass variant*). Each one is a pinned service.
@@ -46,6 +52,27 @@ DNS_NAMES = ("www.example.invalid", "cdn.example.invalid", "fonts.example.invali
              "api.example.invalid", "telemetry.example.invalid")
 DNS_TTL = 300
 RDP_COOKIE_USER = "Administrator"
+# dns-cdn: the names of the lab's CDN-style zone (servers-image/servers.sh rotates their A records). Each is
+# resolved AAAA then A (RFC 8305), once, and again after its TTL has expired.
+CDN_NAMES = ("www.shop.cdn.invalid", "img.shop.cdn.invalid", "api.app.cdn.invalid")
+CDN_LOOKUP_ROUNDS = 2
+# rdp-tls: one interactive connection by address, left at the login screen for this long, then closed.
+RDP_SESSION_SECONDS = 8
+# tls-nosni: an administrator opens an appliance web UI by address (no name, so no SNI: RFC 6066 section 3).
+APPLIANCE_PORT = 8443
+APPLIANCE_PATHS = ("/", "/login", "/api/status")
+# http-exe-download: a browser on Windows (Chrome's reduced User-Agent string) opens a vendor download page,
+# then downloads an installer and an update from it over plain HTTP.
+BROWSER_HEADERS = (
+    "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/120.0.0.0 Safari/537.36",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Upgrade-Insecure-Requests: 1",
+)
+DOWNLOAD_PAGE = "/downloads/"
+DOWNLOADS = ("/downloads/AppSetup-2.4.1.exe", "/updates/AppUpdate-2.4.2.exe")
 USAGE = ("usage: benign_noise.py serve <answer-ipv4> | client <mode> <victim> | "
          "internet <mode> <victim> <name> | home <mode> <server> <name>   modes: " + "|".join(MODES))
 
@@ -87,6 +114,8 @@ def client_knobs():
         "page_requests": knob_int("PAGE_REQUESTS", 71, 1, 1000),
         "syn_retries": knob_int("SYN_RETRIES", 2, 0, 10),
         "syn_retry_seconds": knob_int("SYN_RETRY_SECONDS", 3, 1, 30),
+        "cdn_ttl": knob_int("CDN_TTL", 60, 1, 180),
+        "cdn_records": knob_int("CDN_RECORDS", 8, 1, 16),
     }
 
 
@@ -526,6 +555,69 @@ def run_home(mode, server, name):
         open(done, "w").close()
 
 
+# ---------------------------------------------------------------- real-tool scenarios (issue #77)
+
+def run_tool(argv, accept=(0,), stdin=None, timeout=60):
+    """Run a real client; return its stdout. An exit code outside accept fails the scenario."""
+    p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout)
+    if p.returncode not in accept:
+        raise RuntimeError(f"{argv[0]} exited {p.returncode}: {(p.stderr or p.stdout).strip()[-300:]}")
+    return p.stdout
+
+
+def dig_lookup(server, name, qtype):
+    out = run_tool(["dig", "+tries=1", "+time=3", "@" + server, name, qtype])
+    if "status: NOERROR" not in out:
+        raise RuntimeError(f"dig {name} {qtype}: no NOERROR answer")
+    return [line.split()[-1] for line in out.splitlines()
+            if line and not line.startswith(";") and len(line.split()) == 5 and line.split()[3] == qtype]
+
+
+def dns_cdn(victim, knobs):
+    """Resolve every CDN name AAAA then A, and again once the answers' TTL has expired."""
+    seen = {name: set() for name in CDN_NAMES}
+    for rnd in range(CDN_LOOKUP_ROUNDS):
+        if rnd:
+            time.sleep(knobs["cdn_ttl"] + 1)
+        for name in CDN_NAMES:
+            dig_lookup(victim, name, "AAAA")
+            addrs = dig_lookup(victim, name, "A")
+            if len(addrs) != knobs["cdn_records"]:
+                raise RuntimeError(f"{name}: {len(addrs)} A records, expected CDN_RECORDS={knobs['cdn_records']}")
+            seen[name].update(addrs)
+    for name, addrs in seen.items():
+        print(f"generator: {name}: {len(addrs)} distinct addresses over {CDN_LOOKUP_ROUNDS} lookups", flush=True)
+
+
+def rdp_tls(victim, _knobs):
+    """One rdesktop connection by address with TLS security; it stays at the login screen, then closes."""
+    run_tool(["timeout", str(RDP_SESSION_SECONDS), "xvfb-run", "-a", "-s", "-screen 0 1024x768x24",
+              "rdesktop", "-u", RDP_COOKIE_USER, "-g", "1024x768", "-a", "16", victim],
+             accept=(0, 124), stdin="yes\n", timeout=RDP_SESSION_SECONDS + 30)   # 124: timeout closed it
+    print(f"generator: rdesktop session to {victim}:3389 closed after {RDP_SESSION_SECONDS} s", flush=True)
+
+
+def tls_nosni(victim, _knobs):
+    """curl opens the appliance UI by address: no server name, self-signed certificate accepted (-k)."""
+    for path in APPLIANCE_PATHS:
+        code = run_tool(["curl", "-sS", "-k", "-o", "/dev/null", "-w", "%{http_code}",
+                         f"https://{victim}:{APPLIANCE_PORT}{path}"])
+        if code.strip() != "200":
+            raise RuntimeError(f"appliance {path}: HTTP {code.strip()}")
+
+
+def http_exe_download(victim, _knobs):
+    """A browser opens the download page, then fetches the installer and the update it links to."""
+    base = ["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}"]
+    for h in BROWSER_HEADERS:
+        base += ["-H", h]
+    page = f"http://{victim}{DOWNLOAD_PAGE}"
+    for url, referer in [(page, None)] + [(f"http://{victim}{p}", page) for p in DOWNLOADS]:
+        code = run_tool(base + (["-H", "Referer: " + referer] if referer else []) + [url])
+        if code.strip() != "200":
+            raise RuntimeError(f"GET {url}: HTTP {code.strip()}")
+
+
 def coordinate(mode, sources=INTERNET_SOURCES, kind="internet source"):
     deadline = time.time() + 120
     while True:
@@ -544,7 +636,9 @@ def coordinate(mode, sources=INTERNET_SOURCES, kind="internet source"):
 
 
 CLIENT_SCENARIOS = {"win-keepalive": win_keepalive, "tls-retry-reset": tls_retry_reset,
-                    "browser-cdn-burst": browser_cdn_burst, "dns": dns_lookups}
+                    "browser-cdn-burst": browser_cdn_burst, "dns": dns_lookups,
+                    "dns-cdn": dns_cdn, "rdp-tls": rdp_tls, "tls-nosni": tls_nosni,
+                    "http-exe-download": http_exe_download}
 
 
 def run_client(mode, victim):

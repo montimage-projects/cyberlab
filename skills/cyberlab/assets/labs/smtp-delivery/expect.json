@@ -1,0 +1,256 @@
+{
+  "traces": {
+    "internal-phish.pcap": [
+      {
+        "filter": "smtp.req.command == \"DATA\"",
+        "min": 1,
+        "claim": "phishing message body sent"
+      },
+      {
+        "filter": "frame contains \"/owa/login\"",
+        "min": 1,
+        "claim": "credential-harvest URL in the message body (T1534 marker)"
+      },
+      {
+        "filter": "smtp.response.code == 250",
+        "min": 1,
+        "claim": "server accepted the phishing mail"
+      },
+      {
+        "filter": "smtp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "SMTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "phish-attachment.pcap": [
+      {
+        "filter": "smtp.req.command == \"DATA\"",
+        "min": 1,
+        "claim": "message with attachment sent"
+      },
+      {
+        "filter": "frame contains \"invoice-884213.docm\"",
+        "min": 1,
+        "claim": "MIME attachment filename invoice-884213.docm (T1566.001 marker)"
+      },
+      {
+        "filter": "frame contains \"macroEnabled.12\"",
+        "min": 1,
+        "claim": "macro-enabled document content type"
+      },
+      {
+        "filter": "smtp.response.code == 250",
+        "min": 1,
+        "claim": "server accepted the mail"
+      },
+      {
+        "filter": "smtp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "SMTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "email-enum.pcap": [
+      {
+        "filter": "smtp.req.command == \"RCPT\"",
+        "min": 5,
+        "claim": "multiple recipient probes"
+      },
+      {
+        "filter": "smtp.response.code == 550",
+        "min": 1,
+        "claim": "invalid recipient rejected (enumeration oracle)"
+      },
+      {
+        "filter": "smtp.response.code == 250",
+        "min": 1,
+        "claim": "valid recipient accepted"
+      },
+      {
+        "filter": "smtp.req.command == \"DATA\"",
+        "max": 0,
+        "claim": "no message body (enumeration only)"
+      },
+      {
+        "filter": "smtp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "SMTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "email-bomb.pcap": [
+      {
+        "filter": "smtp.req.command == \"MAIL\"",
+        "min": 50,
+        "claim": "high volume of messages (flood)"
+      },
+      {
+        "filter": "smtp.req.command == \"DATA\"",
+        "min": 50,
+        "claim": "many message bodies"
+      },
+      {
+        "filter": "smtp.req.command == \"RCPT\"",
+        "distinct": "smtp.req.parameter",
+        "max": 1,
+        "claim": "every message to one recipient"
+      },
+      {
+        "filter": "smtp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "SMTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ],
+    "benign-mail.pcap": [
+      {
+        "filter": "smtp.req.command == \"DATA\"",
+        "min": 1,
+        "claim": "one normal message"
+      },
+      {
+        "filter": "smtp.response.code == 250",
+        "min": 1,
+        "claim": "accepted"
+      },
+      {
+        "filter": "smtp.req.command == \"RCPT\"",
+        "max": 2,
+        "claim": "single recipient"
+      },
+      {
+        "filter": "smtp.response.code == 550",
+        "max": 0,
+        "claim": "no rejects"
+      },
+      {
+        "filter": "frame contains \"/owa/login\"",
+        "max": 0,
+        "claim": "no credential-harvest link"
+      },
+      {
+        "filter": "frame contains \"macroEnabled.12\"",
+        "max": 0,
+        "claim": "no macro-document attachment"
+      },
+      {
+        "filter": "smtp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "SMTP in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.0/28)",
+        "max": 0,
+        "claim": "no source address outside the lab /28 appears"
+      }
+    ]
+  },
+  "reimplementation": {
+    "tool": "rapid7/metasploit-framework",
+    "source": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+    "traces": [
+      "email-enum.pcap"
+    ]
+  },
+  "fidelity": {
+    "email-enum.pcap": [
+      {
+        "filter": "smtp.req.command == \"HELO\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "78",
+        "claim": "the client greets with HELO localhost (run_host), not EHLO"
+      },
+      {
+        "filter": "smtp.req.command == \"EHLO\"",
+        "check": "absent",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "78",
+        "claim": "smtp_enum uses HELO, never EHLO"
+      },
+      {
+        "filter": "smtp.req.command == \"VRFY\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "99",
+        "claim": "VRFY root is tried first"
+      },
+      {
+        "filter": "smtp.req.command == \"EXPN\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "105",
+        "claim": "EXPN root is tried after VRFY fails"
+      },
+      {
+        "field": "smtp.req.parameter",
+        "filter": "smtp.req.command == \"MAIL\"",
+        "check": "matches_regex",
+        "expected": "^FROM: root@\\S+$",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "112,185",
+        "claim": "every MAIL FROM uses root@<domain>"
+      },
+      {
+        "field": "smtp.req.parameter",
+        "filter": "smtp.req.command == \"RCPT\"",
+        "check": "matches_regex",
+        "expected": "^TO: [A-Za-z]{8}@",
+        "occurrence": "first",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "114-115",
+        "claim": "reliability probe: RCPT TO a random 8-letter user before enumeration"
+      },
+      {
+        "filter": "smtp.req.command == \"RCPT\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "189",
+        "claim": "do_rcpt_enum probes each candidate with RCPT TO"
+      },
+      {
+        "filter": "smtp.req.command == \"RCPT\" && smtp.req.parameter contains \"root\"",
+        "check": "absent",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "182",
+        "claim": "root is skipped in do_rcpt_enum (never an RCPT target)"
+      },
+      {
+        "filter": "smtp.req.command == \"RSET\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "120,203",
+        "claim": "RSET after the reliability probe and after each enumeration probe"
+      },
+      {
+        "filter": "smtp.req.command == \"DATA\"",
+        "check": "absent",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/8c48123e24cfe3db051b70715039cb29c9e6501d/modules/auxiliary/scanner/smtp/smtp_enum.rb",
+        "source_lines": "185-203",
+        "claim": "do_rcpt_enum sends MAIL/RCPT/RSET only, never DATA"
+      }
+    ]
+  }
+}

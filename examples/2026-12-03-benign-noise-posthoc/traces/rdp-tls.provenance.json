@@ -1,0 +1,195 @@
+{
+ "trace": "rdp-tls.pcap",
+ "origin": "lab capture",
+ "generator": "us26-improve-labs-benign mode rdp-tls",
+ "lab": "us26-improve-labs-benign",
+ "created_at": "2026-12-06T12:24:43Z",
+ "frames": 70,
+ "sha256": "a049bfbd09f0c7cd7ff4b3335586da89f527e0ac7ad54789cc40239b561f0406",
+ "project": "cyberlab-us26-improve-labs-benign",
+ "generator_exit": 0,
+ "dropped": 0,
+ "images": [
+  "cyberlab-us26-improve-labs-benign-generator:latest@sha256:14ff13c3f903",
+  "cyberlab-us26-improve-labs-benign-servers:latest@sha256:d73cb205a936",
+  "cyberlab/tools:us26-improve-labs@sha256:38d34b50f18b",
+  "nginx:1.27-alpine@sha256:96868d9fa38f"
+ ],
+ "addresses": {
+  "generator": {
+   "ipv4": "198.51.100.163",
+   "ipv6": "",
+   "mac": "8e:a1:e4:ea:20:19"
+  },
+  "victim": {
+   "ipv4": "198.51.100.162",
+   "ipv6": "",
+   "mac": "1e:aa:94:5a:1f:64"
+  }
+ },
+ "cyberlab_version": "1.8.0",
+ "command": "cyberlab run <lab> rdp-tls",
+ "env": {
+  "MODE": "rdp-tls",
+  "PCAP": "rdp-tls",
+  "CYBERLAB_TIMEOUT": "300"
+ },
+ "inputs": {
+  "benign_noise.py": "a9fb24a706d2522a856d859706ab86f3155ed8bd335f2f3e72f887cb516b6474",
+  "docker-compose.yml": "71bf852907e89fe84bd5f9587591861d7d34451cbe660c3c8ad5ea1116916758",
+  "nginx.conf": "7cc78c189d0e9eb6b8f98a32b1bc89284bccd9a9e56278faeb9224c4f1eec4d2",
+  "router.sh": "552734a4b15da3ddbceff267fe2fc071111037654478dd081d0ea6a8613d3790",
+  "generator-image/Dockerfile": "e423c168636d2458f3cd0c74cc0efdd1d802c5ab7398d3d3989911ccd97f9d85",
+  "router-image/Dockerfile": "5bdedd0bff910e9bafcc198582511ab8841b36fed73f7129d2e979fbc44c88ce",
+  "servers-image/Dockerfile": "6fc9e37025be16e7fe75359221dbc385b881b0504b3e31da3d0d61d80844e616",
+  "servers-image/appliance.conf": "8a58ecabf0139186bcb68b5d4b7d0ac7397cf8c6a7e9a23a0dbcd58d7c78e4e9",
+  "servers-image/cdn.invalid.db": "9950ea235873face7dd81298e7fcf2e736454b3438c81e605a4ecf9eb6d3bd33",
+  "servers-image/named.conf": "3fc43c625ed0b83f5e0fb885721a65f263f86678762aebcceac54d9f94e9a732",
+  "servers-image/servers.sh": "16beb97d962547e714c8d9ce3dcf50f5d4e1867e18891973f5a5044458421f89"
+ },
+ "inputs_recorded": "at generation",
+ "services": {
+  "capture": {
+   "image": "cyberlab/tools:us26-improve-labs",
+   "command": [
+    "tcpdump",
+    "-Z",
+    "root",
+    "-i",
+    "eth0",
+    "-B",
+    "32768",
+    "--immediate-mode",
+    "-U",
+    "-w",
+    "/cap/rdp-tls.pcap",
+    "tcp",
+    "or",
+    "udp",
+    "port",
+    "53",
+    "or",
+    "icmp"
+   ],
+   "network_mode": "service:victim"
+  },
+  "generator": {
+   "build": "generator-image",
+   "command": [
+    "python",
+    "/lab/benign_noise.py",
+    "client",
+    "rdp-tls",
+    "198.51.100.162"
+   ],
+   "environment": {
+    "CDN_RECORDS": "8",
+    "CDN_TTL": "60",
+    "KEEPALIVE_SECONDS": "45",
+    "PAGE_REQUESTS": "71",
+    "POOL_CONNECTIONS": "6",
+    "SYN_RETRIES": "2",
+    "SYN_RETRY_SECONDS": "3"
+   },
+   "ipv4_address": "198.51.100.163"
+  },
+  "servers": {
+   "build": "servers-image",
+   "command": [
+    "sh",
+    "/lab/servers.sh",
+    "rdp-tls"
+   ],
+   "network_mode": "service:victim",
+   "environment": {
+    "CDN_RECORDS": "8",
+    "CDN_TTL": "60"
+   }
+  },
+  "victim": {
+   "image": "nginx:1.27-alpine",
+   "ipv4_address": "198.51.100.162"
+  }
+ },
+ "image_details": [
+  {
+   "id": "sha256:14ff13c3f90319f8cce0737f27d7ac90fed1591e80f30e55a41b3636040ffb41",
+   "tags": [
+    "cyberlab-us26-improve-labs-benign-generator:latest"
+   ],
+   "repo_digests": [],
+   "platform": "linux/arm64",
+   "created": "2026-12-06T13:22:46.181796422+01:00"
+  },
+  {
+   "id": "sha256:38d34b50f18b6a721b74b1202063b5c6ddfe502ed3cd43d3a2800d2183186115",
+   "tags": [
+    "cyberlab/tools:local",
+    "cyberlab/tools:us26-improve-labs"
+   ],
+   "repo_digests": [],
+   "platform": "linux/arm64",
+   "created": "2026-12-02T22:36:52.390462265+01:00"
+  },
+  {
+   "id": "sha256:96868d9fa38f469a86d2f25787e43ee9ad330339d30be260aa9f5a338bb03751",
+   "tags": [
+    "nginx:1.27-alpine"
+   ],
+   "repo_digests": [
+    "nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+   ],
+   "platform": "linux/arm64/v8",
+   "created": "2025-04-16T14:50:31Z"
+  },
+  {
+   "id": "sha256:d73cb205a93671e7a44c57166c69ae272443b01f888f4654b2b7f60dc07d6092",
+   "tags": [
+    "cyberlab-us26-improve-labs-benign-servers:latest"
+   ],
+   "repo_digests": [],
+   "platform": "linux/arm64",
+   "created": "2026-12-06T13:22:42.03744029+01:00"
+  }
+ ],
+ "base_images": [
+  {
+   "ref": "python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64",
+   "id": "",
+   "repo_digests": []
+  },
+  {
+   "ref": "debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
+   "id": "sha256:c59f6dfd26567827bcebbcfcf10ee0c255d63f93153b1f27256309d2c4db8de5",
+   "tags": [
+    "debian:12-slim"
+   ],
+   "repo_digests": [
+    "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+   ],
+   "platform": "linux/arm64/v8",
+   "created": "2026-11-23T00:00:00Z"
+  },
+  {
+   "ref": "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+   "id": "sha256:ab3fe4defd29ba6231229a4d41440ac8bde8218e85870e53876277faa24b35c4",
+   "tags": [
+    "alpine:3.20"
+   ],
+   "repo_digests": [
+    "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
+   ],
+   "platform": "linux/arm64/v8",
+   "created": "2026-04-16T23:53:24.896953537Z"
+  }
+ ],
+ "tools": {
+  "image": "cyberlab/tools:us26-improve-labs",
+  "id": "sha256:38d34b50f18b6a721b74b1202063b5c6ddfe502ed3cd43d3a2800d2183186115",
+  "versions": "TShark (Wireshark) 4.2.5 (Git commit 798e06a0f7be); tcpdump version 4.99.4; Python 3.12.13"
+ },
+ "host": {
+  "docker": "29.2.1",
+  "platform": "linux/aarch64"
+ }
+}

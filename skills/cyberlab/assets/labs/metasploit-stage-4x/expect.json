@@ -75,5 +75,92 @@
         "claim": "benign traffic carries no Meterpreter stage marker"
       }
     ]
+  },
+  "reimplementation": {
+    "tool": "rapid7/metasploit-framework 4.15.0 reverse_tcp handler (send_stage.rb)",
+    "source": "https://github.com/rapid7/metasploit-framework/tree/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4",
+    "traces": [
+      "python-stage.pcap",
+      "windows-stage.pcap"
+    ]
+  },
+  "fidelity": {
+    "python-stage.pcap": [
+      {
+        "field": "tcp.payload",
+        "filter": "tcp.srcport == 4444 && tcp.len > 0",
+        "occurrence": "first",
+        "slice": [
+          0,
+          1
+        ],
+        "check": "equals",
+        "expected": "00",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4/lib/msf/core/payload/python/reverse_tcp.rb",
+        "source_lines": "86-87",
+        "claim": "the stage length prefix is big-endian (pack(\"N\")): its first byte is 00 for any stage under 16 MiB"
+      },
+      {
+        "filter": "tcp.srcport == 4444 && tcp.payload contains \"TRY_TO_FORK = True\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4/lib/msf/core/payload/python/meterpreter_loader.rb",
+        "source_lines": "32,65-67",
+        "claim": "MeterpreterTryToFork defaults to true, so the loader leaves TRY_TO_FORK = True in the plain-source stage"
+      },
+      {
+        "field": "tcp.payload",
+        "filter": "tcp.srcport == 4444 && tcp.payload contains \"SESSION_GUID\"",
+        "decode": "ascii",
+        "extract": "SESSION_GUID = '([^']*)'",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4/lib/msf/core/payload/python/meterpreter_loader.rb",
+        "source_lines": "81-86",
+        "claim": "a staged (not stageless) payload gets a SecureRandom session GUID; only stageless payloads carry 16 zero bytes"
+      },
+      {
+        "field": "tcp.payload",
+        "filter": "tcp.srcport == 4444 && tcp.payload contains \"PAYLOAD_UUID\"",
+        "decode": "ascii",
+        "extract": "PAYLOAD_UUID = '([^']*)'",
+        "check": "length",
+        "expected": 32,
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4/lib/msf/core/payload/python/meterpreter_loader.rb",
+        "source_lines": "77-79",
+        "claim": "PAYLOAD_UUID is the 16-byte payload UUID as 32 hex digits (Rex::Text.to_hex(uuid.to_raw, ''))"
+      },
+      {
+        "field": "tcp.payload",
+        "filter": "tcp.srcport == 4444 && tcp.payload contains \"PAYLOAD_UUID\"",
+        "decode": "ascii",
+        "extract": "PAYLOAD_UUID = '([^']*)'",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4/lib/msf/core/payload/python/meterpreter_loader.rb",
+        "source_lines": "77-79",
+        "claim": "the payload UUID is generated per stage (generate_payload_uuid), never zeros"
+      },
+      {
+        "filter": "tcp.srcport == 4444 && (tcp.payload contains \"zlib\" || tcp.payload contains \"b64decode\")",
+        "check": "absent",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4/lib/msf/core/payload/python/meterpreter_loader.rb",
+        "source_lines": "57-59,110",
+        "claim": "stage_meterpreter returns the patched meterpreter.py text as is: no base64 or zlib wrapper in 4.15.0"
+      }
+    ],
+    "windows-stage.pcap": [
+      {
+        "field": "tcp.payload",
+        "filter": "tcp.srcport == 4444 && tcp.len > 0",
+        "occurrence": "first",
+        "slice": [
+          3,
+          4
+        ],
+        "check": "equals",
+        "expected": "00",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/6793dd27ab3e6c6babb7d19bf1a467ba4a501cb4/lib/msf/core/payload/windows.rb",
+        "source_lines": "110-114",
+        "claim": "the stage length prefix is a little-endian DWORD (pack('V')): its last byte is 00 for any stage under 16 MiB"
+      }
+    ]
   }
 }

@@ -37,6 +37,7 @@ case "$1" in
   info) exit 0;;
   version) echo "0.0-stub"; exit 0;;
   compose)
+    if [ "$2" = "--profile" ]; then a1="$1"; shift 3; set -- "$a1" "$@"; fi   # compose --profile '*' down ...
     case "$2" in
       version) echo "stub"; exit 0;;
       config) printf '{"name": "%s"}' "${STUB_PROJECT:-cyberlab-a}"; exit 0;;

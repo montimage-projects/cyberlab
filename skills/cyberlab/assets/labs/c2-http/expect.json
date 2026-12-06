@@ -1,0 +1,494 @@
+{
+  "traces": {
+    "faketls.pcap": [
+      {
+        "filter": "tls.handshake.type == 1",
+        "min": 1,
+        "claim": "ClientHello (record 16 03 01), byte-faithful to client.c craft_cli_hel"
+      },
+      {
+        "filter": "tls.record.version == 0x0301",
+        "min": 1,
+        "claim": "ClientHello record version 0x0301 (as client.c top[])"
+      },
+      {
+        "filter": "tls.handshake.extensions_server_name == \"www.baidu.com\" || tls.handshake.extensions_server_name == \"www.amazon.com\" || tls.handshake.extensions_server_name == \"www.avast.com\" || tls.handshake.extensions_server_name == \"www.apple.com\" || tls.handshake.extensions_server_name == \"www.bing.com\" || tls.handshake.extensions_server_name == \"www.dell.com\" || tls.handshake.extensions_server_name == \"www.avira.com\" || tls.handshake.extensions_server_name == \"www.microsoft.com\" || tls.handshake.extensions_server_name == \"www.linkedin.com\" || tls.handshake.extensions_server_name == \"www.paypal.com\" || tls.handshake.extensions_server_name == \"www.uc.com\" || tls.handshake.extensions_server_name == \"www.yahoo.com\" || tls.handshake.extensions_server_name == \"www.wikipedia.com\" || tls.handshake.extensions_server_name == \"www.wordpress.com\"",
+        "min": 1,
+        "claim": "SNI is one of client.c's 14-name list (lines 18-25), glibc-chosen"
+      },
+      {
+        "filter": "tls.handshake.ciphersuite == 0x1302 || tls.handshake.ciphersuite == 0x1301",
+        "min": 1,
+        "claim": "TLS1.3 cipher suites 1301/1302/1303 + SCSV (cv_el_p3)"
+      },
+      {
+        "filter": "tls.handshake.type == 2",
+        "min": 1,
+        "claim": "ServerHello"
+      },
+      {
+        "filter": "tls.handshake.type == 2 && tls.handshake.random != 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00",
+        "min": 1,
+        "claim": "ServerHello random is random-filled (per server.go rand.Read), not all-zero"
+      },
+      {
+        "filter": "tls.record.opaque_type == 23",
+        "min": 4,
+        "claim": "T1001.003 application_data records 17 03 03 (fake handshake + RC4 shell framing)"
+      },
+      {
+        "filter": "tls.record.version == 0x0303",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "both ends send TLS 1.2-versioned records (17 03 03)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "tls-benign.pcap": [
+      {
+        "filter": "tls.handshake.type == 1",
+        "min": 1,
+        "claim": "a real TLS ClientHello"
+      },
+      {
+        "filter": "tls.handshake.extensions_server_name == \"www.example.invalid\"",
+        "min": 1,
+        "claim": "normal TLS SNI"
+      },
+      {
+        "filter": "tls.handshake.certificate",
+        "min": 1,
+        "claim": "real server Certificate (TLS1.2)"
+      },
+      {
+        "filter": "tls",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "both directions"
+      },
+      {
+        "filter": "tls.record.opaque_type == 23 && tls.record.length == 835",
+        "max": 0,
+        "claim": "no fixed 0x343-byte fake Certificate record"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "sandcat.pcap": [
+      {
+        "filter": "http",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "HTTP C2 over cleartext, both directions"
+      },
+      {
+        "filter": "http.request.method == \"POST\" && http.request.uri == \"/beacon\"",
+        "min": 2,
+        "claim": "T1087.002 Caldera Sandcat HTTP C2 beacon: repeated POST /beacon (gocat API_BEACON)"
+      },
+      {
+        "filter": "frame contains \"Chrome/60.0.3112.113\"",
+        "min": 1,
+        "claim": "Caldera Sandcat default User-Agent (Chrome/60.0.3112.113) on the beacon"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "sandcat-benign.pcap": [
+      {
+        "filter": "http.request.method == \"GET\"",
+        "min": 1,
+        "claim": "normal HTTP GET browsing of the same server (benign)"
+      },
+      {
+        "filter": "http.request.uri == \"/beacon\"",
+        "max": 0,
+        "claim": "no Caldera /beacon C2 in benign browsing"
+      },
+      {
+        "filter": "frame contains \"Chrome/60.0.3112.113\"",
+        "max": 0,
+        "claim": "no Caldera Sandcat User-Agent in benign browsing"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "covenant.pcap": [
+      {
+        "filter": "http.request",
+        "min": 3,
+        "claim": "Covenant GruntHTTP multi-stage HTTP requests"
+      },
+      {
+        "filter": "http.request.uri == \"/en-us/index.html\" || http.request.uri == \"/en-us/docs.html\"",
+        "min": 2,
+        "claim": "T1104 Covenant DefaultHttpProfile URIs /en-us/*.html"
+      },
+      {
+        "filter": "http.cookie contains \"SESSIONID=1552332971750\"",
+        "min": 2,
+        "claim": "Covenant default Cookie ASPSESSIONID + SESSIONID=1552332971750"
+      },
+      {
+        "filter": "http contains \"i=a19ea23062db990386a3a478cb89d52e\"",
+        "min": 1,
+        "claim": "Covenant default HttpPostRequest body prefix"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "msf-http.pcap": [
+      {
+        "filter": "http.request",
+        "min": 3,
+        "claim": "Metasploit reverse_http stager requests"
+      },
+      {
+        "filter": "http.request.uri == \"/C96QY\"",
+        "min": 3,
+        "claim": "T1665 MSF reverse_http stager URI /C96QY (5 base64url chars, checksum8==92 URI_CHECKSUM_INITW)"
+      },
+      {
+        "filter": "frame contains \"Via: 1.1 proxy.cdn.invalid\"",
+        "min": 1,
+        "claim": "proxy hop header (hide infrastructure, T1665)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "regsvr32.pcap": [
+      {
+        "filter": "http.request",
+        "min": 2,
+        "claim": "regsvr32 remote scriptlet fetch"
+      },
+      {
+        "filter": "http.request.uri == \"/backdoor.sct\"",
+        "min": 2,
+        "claim": "T1218.010 regsvr32 remote .sct fetch (squiblydoo)"
+      },
+      {
+        "filter": "http contains \"<scriptlet>\" && http contains \"<registration\"",
+        "min": 1,
+        "claim": "inert COM scriptlet XML in the response"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "http-benign.pcap": [
+      {
+        "filter": "http.request",
+        "min": 5,
+        "claim": "normal HTTP browsing"
+      },
+      {
+        "filter": "http",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "both directions"
+      },
+      {
+        "filter": "http.request.uri == \"/beacon\" || http.request.uri == \"/backdoor.sct\" || http.request.uri == \"/C96QY\" || http.cookie contains \"ASPSESSIONID\" || http.request.uri == \"/en-us/index.html\"",
+        "max": 0,
+        "claim": "none of the HTTP C2 attack markers"
+      },
+      {
+        "filter": "http.response.code == 200",
+        "min": 5,
+        "claim": "the server answers normally"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "xmrig.pcap": [
+      {
+        "filter": "tcp.port == 3333",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "Stratum mining over TCP 3333"
+      },
+      {
+        "filter": "frame contains \"XMRig/6.21.0\"",
+        "min": 1,
+        "claim": "T1496 XMRig miner agent string in the Stratum login"
+      },
+      {
+        "filter": "frame contains \"login\"",
+        "min": 1,
+        "claim": "Stratum mining login method"
+      },
+      {
+        "filter": "frame contains \"submit\"",
+        "min": 1,
+        "claim": "Stratum share submit"
+      },
+      {
+        "filter": "frame contains \"keepalived\"",
+        "min": 1,
+        "claim": "Stratum keepalived"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "xmrig-benign.pcap": [
+      {
+        "filter": "tcp.port == 3333",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "same-protocol benign JSON-RPC on TCP 3333"
+      },
+      {
+        "filter": "frame contains \"XMRig\" || frame contains \"submit\" || frame contains \"keepalived\"",
+        "max": 0,
+        "claim": "no mining markers"
+      },
+      {
+        "filter": "frame contains \"get_info\"",
+        "min": 1,
+        "claim": "generic JSON-RPC method"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.32/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ]
+  },
+  "reimplementation": {
+    "tool": "C2 pack: raykaryshyn/FakeTLS, mitre/sandcat, cobbr/Covenant, rapid7/metasploit-framework, xmrig/xmrig (per-trace source in each fidelity entry)",
+    "source": "https://github.com/raykaryshyn/FakeTLS/tree/a8895ce19251b648d2e215c9b960f34e03f7be2a",
+    "traces": [
+      "faketls.pcap",
+      "sandcat.pcap",
+      "covenant.pcap",
+      "msf-http.pcap",
+      "xmrig.pcap"
+    ]
+  },
+  "fidelity": {
+    "faketls.pcap": [
+      {
+        "field": "tls.record.version",
+        "filter": "tls.handshake.type == 1",
+        "check": "equals",
+        "expected": "0x0301",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "103-107",
+        "claim": "ClientHello record header 16 03 01 (client.c top[])"
+      },
+      {
+        "field": "tls.handshake.extensions_server_name",
+        "filter": "tls.handshake.type == 1",
+        "check": "matches_regex",
+        "expected": "^www\\.(baidu|amazon|avast|apple|bing|dell|avira|microsoft|linkedin|paypal|uc|yahoo|wikipedia|wordpress)\\.com$",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "18-27",
+        "claim": "the SNI is one of client.c's 14 names, picked with rand() % 14"
+      },
+      {
+        "field": "tls.handshake.random",
+        "filter": "tls.handshake.type == 1",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "75-81",
+        "claim": "ClientHello random: rand() after srand(time(0))"
+      },
+      {
+        "field": "tls.handshake.extensions_key_share_key_exchange",
+        "filter": "tls.handshake.type == 1",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/client.c",
+        "source_lines": "60-66",
+        "claim": "ClientHello key_share: the 32 rand() bytes copied after the first 103 bytes of ext_oth_p1"
+      },
+      {
+        "field": "tls.record.length",
+        "filter": "tls.handshake.type == 2",
+        "check": "equals",
+        "expected": "122",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "58",
+        "claim": "ServerHello record 16 03 03 00 7a"
+      },
+      {
+        "field": "tls.handshake.ciphersuite",
+        "filter": "tls.handshake.type == 2",
+        "check": "equals",
+        "expected": "0x1302",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "64",
+        "claim": "ServerHello cipher suite 13 02 (TLS_AES_256_GCM_SHA384)"
+      },
+      {
+        "field": "tls.handshake.random",
+        "filter": "tls.handshake.type == 2",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "59-60",
+        "claim": "ServerHello random: rand.Read(ab), never zero-filled"
+      },
+      {
+        "field": "tls.handshake.session_id",
+        "filter": "tls.handshake.type == 2",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "61-63",
+        "claim": "ServerHello session id: rand.Read(ad)"
+      },
+      {
+        "field": "tls.handshake.extensions_key_share_key_exchange",
+        "filter": "tls.handshake.type == 2",
+        "check": "not_all_zero",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "64-66",
+        "claim": "ServerHello key_share: rand.Read(af)"
+      },
+      {
+        "filter": "tcp.srcport == 443 && tls.record.content_type == 20 && tls.record.length == 1",
+        "check": "present",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "70",
+        "claim": "server ChangeCipherSpec 14 03 03 00 01 01"
+      },
+      {
+        "filter": "tcp.srcport == 443 && tls.record.opaque_type == 23 && tls.record.length == 835",
+        "check": "present",
+        "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+        "source_lines": "78-82",
+        "claim": "the fake Certificate: an application_data record of 0x343 random bytes"
+      }
+    ],
+    "sandcat.pcap": [
+      {
+        "field": "http.user_agent",
+        "filter": "http.request.method == \"POST\" && http.request.uri == \"/beacon\"",
+        "check": "matches_regex",
+        "expected": "Chrome/60\\.0\\.3112\\.113",
+        "source_url": "https://github.com/mitre/sandcat/blob/1a688193ede137bb62d99084823fefd06d7f3e7d/gocat/sandcat.go",
+        "source_lines": "26",
+        "claim": "the Sandcat default User-Agent (sandcat.go var userAgent); the batch-3 g3 payloads sent Go-http-client, this reimplementation sends the Chrome/60 string the source sets"
+      },
+      {
+        "field": "http.request.uri",
+        "filter": "http.request.method == \"POST\"",
+        "check": "equals",
+        "expected": "/beacon",
+        "source_url": "https://github.com/mitre/sandcat/blob/1a688193ede137bb62d99084823fefd06d7f3e7d/gocat/contact/api.go",
+        "source_lines": "20",
+        "claim": "the beacon URI /beacon (gocat API_BEACON)"
+      }
+    ],
+    "covenant.pcap": [
+      {
+        "field": "http.request.uri",
+        "filter": "http.request.method == \"GET\"",
+        "check": "matches_regex",
+        "expected": "^/en-us/(index|docs|test)\\.html$",
+        "source_url": "https://github.com/cobbr/Covenant/blob/15b1fad37f29affb75c4652566d0123c20d5afd9/Covenant/Data/Profiles/DefaultHttpProfile.yaml",
+        "source_lines": "19-21",
+        "claim": "DefaultHttpProfile HttpUrls /en-us/*.html"
+      },
+      {
+        "field": "http.user_agent",
+        "filter": "http.request",
+        "check": "matches_regex",
+        "expected": "Chrome/41\\.0\\.2228\\.0",
+        "source_url": "https://github.com/cobbr/Covenant/blob/15b1fad37f29affb75c4652566d0123c20d5afd9/Covenant/Data/Profiles/DefaultHttpProfile.yaml",
+        "source_lines": "23-24",
+        "claim": "DefaultHttpProfile HttpRequestHeaders User-Agent"
+      },
+      {
+        "check": "present",
+        "filter": "http.cookie contains \"SESSIONID=1552332971750\"",
+        "source_url": "https://github.com/cobbr/Covenant/blob/15b1fad37f29affb75c4652566d0123c20d5afd9/Covenant/Data/Profiles/DefaultHttpProfile.yaml",
+        "source_lines": "25-26",
+        "claim": "DefaultHttpProfile Cookie ASPSESSIONID + SESSIONID=1552332971750"
+      },
+      {
+        "check": "present",
+        "filter": "http contains \"i=a19ea23062db990386a3a478cb89d52e\"",
+        "source_url": "https://github.com/cobbr/Covenant/blob/15b1fad37f29affb75c4652566d0123c20d5afd9/Covenant/Data/Profiles/DefaultHttpProfile.yaml",
+        "source_lines": "27-28",
+        "claim": "DefaultHttpProfile HttpPostRequest body prefix i=a19ea2..."
+      }
+    ],
+    "msf-http.pcap": [
+      {
+        "field": "http.request.uri",
+        "filter": "http.request",
+        "check": "length_min",
+        "expected": 6,
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/e5ae2aa5121bcc419b131c3ed38cdbe8a6de7764/lib/rex/payloads/meterpreter/uri_checksum.rb",
+        "source_lines": "30,117-122",
+        "claim": "the stager URI is >= URI_CHECKSUM_MIN_LEN=5 base64url chars (plus leading /): the batch-3 bundle used /aaa9 (4 chars), below the minimum generate_uri_checksum enforces"
+      },
+      {
+        "field": "http.request.uri",
+        "filter": "http.request",
+        "check": "matches_regex",
+        "expected": "^/[A-Za-z0-9_\\-]{5,}$",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/e5ae2aa5121bcc419b131c3ed38cdbe8a6de7764/lib/rex/payloads/meterpreter/uri_checksum.rb",
+        "source_lines": "117-134",
+        "claim": "generate_uri_checksum builds the URI from base64url bytes; /C96QY has checksum8 92 (URI_CHECKSUM_INITW, line 12)"
+      }
+    ],
+    "xmrig.pcap": [
+      {
+        "check": "present",
+        "filter": "frame contains \"XMRig/6.21.0\"",
+        "source_url": "https://github.com/xmrig/xmrig/blob/05dd6dcc406799ba21914c2384f51cb2d59b45ce/src/base/kernel/Platform_unix.cpp",
+        "source_lines": "46-54",
+        "claim": "the Stratum login agent string XMRig/<ver> (Linux x86_64) ... (Platform::createUserAgent)"
+      },
+      {
+        "check": "present",
+        "filter": "frame contains \"login\"",
+        "source_url": "https://github.com/xmrig/xmrig/blob/05dd6dcc406799ba21914c2384f51cb2d59b45ce/src/base/net/stratum/Client.cpp",
+        "source_lines": "635-654",
+        "claim": "Stratum login request (Client::login, method \"login\", id 1)"
+      },
+      {
+        "check": "present",
+        "filter": "frame contains \"submit\"",
+        "source_url": "https://github.com/xmrig/xmrig/blob/05dd6dcc406799ba21914c2384f51cb2d59b45ce/src/base/net/stratum/Client.cpp",
+        "source_lines": "179-249",
+        "claim": "Stratum share submit (Client::submit, method \"submit\")"
+      },
+      {
+        "check": "present",
+        "filter": "frame contains \"keepalived\"",
+        "source_url": "https://github.com/xmrig/xmrig/blob/05dd6dcc406799ba21914c2384f51cb2d59b45ce/src/base/net/stratum/Client.cpp",
+        "source_lines": "873",
+        "claim": "Stratum keepalived request (Client::ping)"
+      }
+    ]
+  }
+}

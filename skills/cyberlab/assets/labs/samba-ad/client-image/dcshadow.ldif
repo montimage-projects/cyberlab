@@ -1,0 +1,13 @@
+# DCShadow rogue-DC registration (reimplementation). Adds a server object and its nTDSDSA child in
+# the Configuration partition, as mimikatz lsadump::dcshadow does to register a transient rogue DC.
+# A Samba AD DC rejects this (schema / insufficient rights); the LDAP ADD request carrying
+# objectClass: nTDSDSA is the detection marker regardless of the server's refusal.
+dn: CN=ROGUEDC,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=lab,DC=test
+changetype: add
+objectClass: server
+dNSHostName: roguedc.lab.test
+
+dn: CN=NTDS Settings,CN=ROGUEDC,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=lab,DC=test
+changetype: add
+objectClass: nTDSDSA
+msDS-Behavior-Version: 7

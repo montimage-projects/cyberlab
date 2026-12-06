@@ -28,6 +28,8 @@ flowchart LR
 
 The handler sends the length-prefixed Python Meterpreter stage as **plain Python source** (the 2017 form): the bytes on the wire contain readable Python, including the config constants `meterpreter_loader.rb` patches in as text (`TRY_TO_FORK = True`), and the marker `metasploit-4.15.0-python-meterpreter-stage`, not a base64+zlib blob (`expect.json` also requires no `zlib` or `b64decode` on the wire; a bare `import` would match the modern wrapper too). The target reads the full length-prefixed stage and exits; it is never executed.
 
+As in 4.15.0 (`meterpreter_loader.rb` lines 77-86), each stage carries its own `PAYLOAD_UUID` (32 hex digits) and, being staged rather than stageless, a random `SESSION_GUID`; the `fidelity` entries in `expect.json` check both against that source, along with the big-endian length prefix (`python/reverse_tcp.rb` lines 86-87). Before issue #78 the emulator sent both as zeros, which only a stageless payload does.
+
 ## windows-stage.pcap
 
 Roles: Target = generator, Handler = victim

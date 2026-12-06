@@ -211,7 +211,7 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 
 ## Templates
 
-`cyberlab templates` lists all 17; this table shows a selection with their reference runs.
+`cyberlab templates` lists all 29; this table shows a selection with their reference runs.
 
 | Template | Modes | Result on the reference run |
 |---|---|---|
@@ -221,7 +221,15 @@ Crafted traces skip the lab network entirely: `cyberlab craft` runs `craft_pcap.
 | `port-scan` | attack, benign | 1,024 SYNs / 1,023 RSTs vs 5 HTTP requests |
 | `protocol-capture` | capture | Redis RESP requests and replies, both directions, with an error reply |
 | `nat-gateway` | attack, benign, attack-one-to-one, attack-scan | behind a NAT gateway: 60 × `401` brute-force logins and 18 user requests from 2 attackers and 3 users all arrive from one inside address; the one-to-one twin keeps 5 sources; a scan reaches 20 inside hosts (100 SYNs) from that one address |
-| `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat | the shared benign scenario library: 6 one-byte keep-alives each ACKed, 18 SYN → RST/ACK on a closed :443, 71 GETs over 6 connections, 10 DNS answers, 3 RDP and 3 SMB IPC$ sessions, 9 scan probes from internet sources, and 90 SYN → RST/ACK on :443 from 5 home devices behind one NAT address |
+| `benign-noise` | win-keepalive, tls-retry-reset, browser-cdn-burst, dns, rdp, smb, internet-scan, tls-retry-reset-nat, dns-cdn, rdp-tls, tls-nosni, http-exe-download | the shared benign scenario library: 6 one-byte keep-alives each ACKed, 18 SYN → RST/ACK on a closed :443, 71 GETs over 6 connections, 10 DNS answers, 3 RDP and 3 SMB IPC$ sessions, 9 scan probes from internet sources, 90 SYN → RST/ACK on :443 from 5 home devices behind one NAT address, CDN-style answers of 8 rotating 60 s A records (BIND), RDP over TLS with no SNI and a certificate without SAN (xrdp + rdesktop), SNI-less TLS 1.2 to an appliance UI, and two plain-HTTP executable downloads (inert MZ stubs) |
+| `dns` | dns-fastflux, dns-benign | BIND 9 fast flux: 15 answers of 5 A records with TTL 30 rotating every 2 s, vs normal-TTL lookups (from US26 batch 3) |
+| `c2-http` | faketls, tls-benign, sandcat, sandcat-benign, covenant, msf-http, regsvr32, http-benign, xmrig, xmrig-benign | C2 reimplementation pack with source-cited fidelity entries: FakeTLS, Caldera Sandcat HTTP beacon, Covenant GruntHTTP, Metasploit reverse_http stager (URI checksum), regsvr32 .sct fetch and XMRig Stratum, each with a same-protocol benign mode (from US26 batch 3) |
+| `smtp-delivery` | internal-phish, phish-attachment, email-enum, email-bomb, benign-mail | SMTP against a real Postfix server: a spear-phishing link, an inert macro-doc attachment, 10 RCPT-TO recipient probes read through the 250/550 oracle (a Metasploit `smtp_enum` reimplementation with source-cited fidelity), a 100-message flood, vs one benign mail (from US26 batch 3) |
+| `http-delivery` | driveby-html-compiler, driveby-exe-download, webshell, phish-link-download, benign-browse | HTTP against a real Apache server: an HTA drive-by page, an inert executable download, an inert cmd= web shell and a double-extension phishing-link payload (documented-behaviour technique reproductions) vs benign browsing (from US26 batch 3) |
+| `ftp` | ftp-c2-download, ftp-lateral-upload, ftp-lateral-download, ftp-benign | FTP tool transfer with tnftp: an inert .exe fetched from a Metasploit FTP server reimplementation (source-cited fidelity: banner, any-login, 500 replies, LIST format, one reused passive port), pushed to and pulled from a real vsftpd 3.0.5 host, vs normal file use (from US26 batch 3) |
+| `tftp` | tftp-os-image, tftp-os-upload, tftp-config | TFTP boot image from a rogue tftpd-hpa server: an inert IOS image read (97 DATA blocks) and overwritten (WRQ, 33 blocks), vs a netascii config fetch; real tftp-hpa client and server (from US26 batch 3) |
+| `snmp` | snmp-enum, snmp-nms, snmp-nms-public | SNMP MIB dump of a net-snmp agent by a Metasploit `snmp_enum` reimplementation (source-cited fidelity: SNMPv1 public, sysName.0 first, multi-column GetNext walks to the end), vs NMS polling with v2c and with v1 public (from US26 batch 3) |
+| `samba-ad` | dcsync, psexec, qwinsta, trust-discovery, share-removal, smb-collection, smb-collection-benign, winreg-modify, winreg-query, dcshadow, gpo-discovery, benign | real Samba 4.19.5 AD DC vs an impacket 0.12.0 client: DCSync (DRSUAPI opnum 3), PsExec/SVCCTL service create, TSTS qwinsta, LDAP trust/GPO discovery, SMB collection, WINREG SetValue (opnum 22) and DCShadow (DRSUAPI ReplicaAdd opnum 5, source-cited fidelity), plus benign domain activity; the client request is the marker (from US26 batch 2+3) |
 
 ## Safety
 
@@ -384,7 +392,7 @@ To reproduce a trace, share the lab directory with it: the document lists the fi
 │   │   ├── capture_profile.py  capture profiles: bad checksums, pcapng, snap length, ns timestamps
 │   │   └── trace_doc.py        per-trace provenance and reproduction document
 │   ├── references/             mission brief, standards (CVE, CWE, CAPEC, ATT&CK), lab authoring, crafted traces, capture profiles, safety
-│   ├── assets/labs/            21 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session
+│   ├── assets/labs/            29 templates (cyberlab templates), e.g. ftp-bruteforce, port-scan, ddos-multi-source, loic, hoic, benign-noise, nat-gateway, metasploit-stage-4x, msf-live-session, dns, c2-http, smtp-delivery, http-delivery, ftp, tftp, snmp, samba-ad
 │   ├── assets/tools/           the tools image (tcpdump, tshark, Python)
 │   ├── evals/evals.json        agent-behaviour evals
 │   └── docs/README.md          catalog page for the skill

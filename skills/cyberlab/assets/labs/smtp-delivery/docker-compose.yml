@@ -1,0 +1,33 @@
+# summary: SMTP email delivery/abuse lab: a real Postfix victim (mail.lab.test) and a swaks/python client generate internal spear-phishing (T1534), a phishing email with an inert macro-document attachment (T1566.001), SMTP recipient enumeration (T1589.002, a Metasploit smtp_enum reimplementation), email bombing (T1667) and a benign mail delivery, for the batch-3 email-delivery detection rules.
+# Run: cyberlab run <lab> <mode>   modes: internal-phish phish-attachment email-enum email-bomb benign-mail
+# Contract: one victim (Postfix), one capture sidecar (its netns), one gating generator (swaks/python client).
+name: cyberlab-smtp-delivery
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 198.51.100.0/28 } ] }   # RFC 5737 TEST-NET-2 stand-in range
+services:
+  victim:
+    build: ./victim-image
+    hostname: mail
+    networks: { lab: { ipv4_address: 198.51.100.10 } }
+    expose: ["25"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/25'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-benign-mail}.pcap tcp port 25
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-benign-mail}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./client-image
+    networks: { lab: { ipv4_address: 198.51.100.11 } }
+    depends_on:
+      victim: { condition: service_healthy }
+      capture: { condition: service_healthy }
+    command: ["victim", "${MODE:-benign-mail}"]

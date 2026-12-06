@@ -1,0 +1,308 @@
+{
+  "max_frames": 20000,
+  "traces": {
+    "ftp-c2-download.pcap": [
+      {
+        "filter": "ftp.response.code == 220 && ftp.response.arg == \"FTP Server Ready\"",
+        "min": 1,
+        "claim": "the Metasploit FtpServer banner \"220 FTP Server Ready\""
+      },
+      {
+        "filter": "ftp.response.code == 230 && ftp.response.arg == \"Login OK\"",
+        "min": 1,
+        "claim": "any login is accepted (FTPUSER/FTPPASS unset)"
+      },
+      {
+        "filter": "ftp.request.command == \"LIST\"",
+        "min": 1,
+        "claim": "the client lists the C2 server's directory"
+      },
+      {
+        "filter": "ftp.request.command == \"RETR\" && ftp.request.arg == \"tool.exe\"",
+        "min": 1,
+        "claim": "download of a .exe tool (T1105)"
+      },
+      {
+        "filter": "ftp.response.code == 150 && ftp.response.arg == \"Opening BINARY mode data connection for tool.exe\"",
+        "min": 1,
+        "claim": "the server opens the binary transfer of tool.exe"
+      },
+      {
+        "filter": "tcp.payload[0:2] == 4d:5a && frame contains \"LAB-INERT-STUB\"",
+        "min": 1,
+        "claim": "the inert MZ stub crosses the passive data connection"
+      },
+      {
+        "filter": "ftp.response.code == 227",
+        "min": 2,
+        "claim": "one PASV per data transfer (LIST, RETR) after EPSV is refused"
+      },
+      {
+        "filter": "ftp.response.code == 227",
+        "distinct": "ftp.passive.port",
+        "min": 1,
+        "max": 1,
+        "claim": "the module reuses one passive listener per client: every 227 names the same port"
+      },
+      {
+        "filter": "ftp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "commands and replies in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "ftp-lateral-upload.pcap": [
+      {
+        "filter": "ftp.response.code == 220 && ftp.response.arg contains \"vsFTPd 3.0.5\"",
+        "min": 1,
+        "claim": "the target host runs a real vsftpd 3.0.5"
+      },
+      {
+        "filter": "ftp.response.code == 230",
+        "min": 1,
+        "claim": "login with the lab account succeeds"
+      },
+      {
+        "filter": "ftp.request.command == \"STOR\" && ftp.request.arg == \"lateral_tool.exe\"",
+        "min": 1,
+        "claim": "upload of a .exe tool to another host (T1570)"
+      },
+      {
+        "filter": "tcp.payload[0:2] == 4d:5a && frame contains \"LAB-INERT-STUB\"",
+        "min": 1,
+        "claim": "the inert MZ stub crosses the passive data connection"
+      },
+      {
+        "filter": "ftp.response.code == 226",
+        "min": 1,
+        "claim": "the server confirms the transfer"
+      },
+      {
+        "filter": "ftp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "commands and replies in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "ftp-lateral-download.pcap": [
+      {
+        "filter": "ftp.response.code == 220 && ftp.response.arg contains \"vsFTPd 3.0.5\"",
+        "min": 1,
+        "claim": "the source host runs a real vsftpd 3.0.5"
+      },
+      {
+        "filter": "ftp.request.command == \"RETR\" && ftp.request.arg == \"tool.exe\"",
+        "min": 1,
+        "claim": "download of a .exe tool from another host (T1570)"
+      },
+      {
+        "filter": "ftp.response.code == 150 && ftp.response.arg contains \"tool.exe\"",
+        "min": 1,
+        "claim": "the server opens the transfer of tool.exe"
+      },
+      {
+        "filter": "tcp.payload[0:2] == 4d:5a && frame contains \"LAB-INERT-STUB\"",
+        "min": 1,
+        "claim": "the inert MZ stub crosses the passive data connection"
+      },
+      {
+        "filter": "ftp.response.code == 226",
+        "min": 1,
+        "claim": "the server confirms the transfer"
+      },
+      {
+        "filter": "ftp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "commands and replies in both directions"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "ftp-benign.pcap": [
+      {
+        "filter": "ftp.response.code == 220 && ftp.response.arg contains \"vsFTPd 3.0.5\"",
+        "min": 1,
+        "claim": "the same real vsftpd host"
+      },
+      {
+        "filter": "ftp.request.command == \"LIST\"",
+        "min": 1,
+        "claim": "the user lists the directory"
+      },
+      {
+        "filter": "ftp.request.command == \"RETR\" && ftp.request.arg == \"report-2025-q1.txt\"",
+        "min": 1,
+        "claim": "the user fetches a text report"
+      },
+      {
+        "filter": "ftp.request.command == \"STOR\" && ftp.request.arg == \"notes-upload.txt\"",
+        "min": 1,
+        "claim": "the user uploads a text file"
+      },
+      {
+        "filter": "ftp",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "commands and replies in both directions"
+      },
+      {
+        "filter": "ftp.request.arg contains \".exe\"",
+        "max": 0,
+        "claim": "no executable is named"
+      },
+      {
+        "filter": "tcp.payload[0:2] == 4d:5a || frame contains \"LAB-INERT-STUB\"",
+        "max": 0,
+        "claim": "no MZ stub crosses the wire"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 198.51.100.128/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ]
+  },
+  "reimplementation": {
+    "tool": "rapid7/metasploit-framework",
+    "source": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+    "traces": [
+      "ftp-c2-download.pcap"
+    ]
+  },
+  "fidelity": {
+    "ftp-c2-download.pcap": [
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 220",
+        "check": "equals",
+        "expected": "FTP Server Ready",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/lib/msf/core/exploit/remote/ftp_server.rb",
+        "source_lines": "48",
+        "claim": "on_client_connect: 220 FTP Server Ready"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 331",
+        "check": "equals",
+        "expected": "User name okay, need password...",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "44",
+        "claim": "on_client_command_user with FTPUSER unset"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 230",
+        "check": "equals",
+        "expected": "Login OK",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "54",
+        "claim": "on_client_command_pass with FTPPASS unset"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 215",
+        "check": "equals",
+        "expected": "UNIX Type: L8",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/lib/msf/core/exploit/remote/ftp_server.rb",
+        "source_lines": "100-101",
+        "claim": "SYST reply"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 200",
+        "check": "equals",
+        "expected": "Type is set",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/lib/msf/core/exploit/remote/ftp_server.rb",
+        "source_lines": "104-105",
+        "claim": "TYPE reply (binary)"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 227",
+        "check": "matches_regex",
+        "expected": "^Entering Passive Mode \\(\\d{1,3},\\d{1,3},\\d{1,3},\\d{1,3},\\d{1,3},\\d{1,3}\\)$",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/lib/msf/core/exploit/remote/ftp_server.rb",
+        "source_lines": "137-143",
+        "claim": "PASV reply: source address and port as six comma-separated bytes"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 500",
+        "check": "matches_regex",
+        "expected": "^'\\S+ [^']*': command not understood\\.$",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/lib/msf/core/exploit/remote/ftp_server.rb",
+        "source_lines": "150-157",
+        "claim": "unknown commands (tnftp's FEAT, EPSV) get 500 '<cmd> <arg>': command not understood."
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 150",
+        "check": "matches_regex",
+        "expected": "^Opening (BINARY mode data connection for \\S+|ASCII mode data connection for /bin/ls)$",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "83,118",
+        "claim": "150 texts of RETR and LIST"
+      },
+      {
+        "filter": "ftp.response.code == 150 && ftp.response.arg == \"Opening ASCII mode data connection for /bin/ls\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "118",
+        "claim": "LIST opens with the fixed /bin/ls text"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 226",
+        "check": "equals",
+        "expected": "Transfer complete.",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "85,120",
+        "claim": "226 after each transfer"
+      },
+      {
+        "field": "ftp.response.arg",
+        "filter": "ftp.response.code == 221",
+        "check": "equals",
+        "expected": "Logout",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/lib/msf/core/exploit/remote/ftp_server.rb",
+        "source_lines": "96-97",
+        "claim": "QUIT reply"
+      },
+      {
+        "filter": "tcp.payload matches \"^total [0-9]+\\r\\n\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "119",
+        "claim": "the listing starts with \"total <buf length>\""
+      },
+      {
+        "filter": "tcp.payload matches \"-rw-r--r--   1 0      0       [0-9]+ Jan  1  2000 tool\\\\.exe\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "111-113",
+        "claim": "file lines carry the fixed mode, owner 0 0 and date Jan  1  2000"
+      },
+      {
+        "filter": "tcp.payload matches \"drwxr-xr-x   2 0      0       512 Jan  1  2000 \\\\.\\\\.\"",
+        "check": "present",
+        "source_url": "https://github.com/rapid7/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/modules/auxiliary/server/ftp.rb",
+        "source_lines": "106-110",
+        "claim": "Dir.entries lists . and .. as 512-byte directories"
+      }
+    ]
+  }
+}

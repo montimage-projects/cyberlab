@@ -22,6 +22,7 @@ Write `<lab>/mission.md` with exactly these lines (`ASSUMED:` in front of each v
 - Generator: <crafted | lab> — <why, from the table below>
 - Server/client: <images or implementations used, with versions>   (lab only)
 - Stand-ins: <TEST-NET address> = <real address it stands for>, …   (fake-WAN labs only: references/lab-authoring.md → *Fake-WAN addresses*)
+- Addressing: private-to-outside   (optional: an RFC 1918 client alias talks to a fake-WAN server, for HOME_NET/EXTERNAL_NET rules; references/lab-authoring.md → *Private-to-outside addressing*)
 - Destination: <lab directory> (<named by the requester | default: the invocation directory>); <where the consumer will copy the traces, if it said>
 - Out of scope: <what this mission does not produce>
 
@@ -172,6 +173,15 @@ Write `<lab>/expect.json` **before** generating: `run` and `craft` refuse a trac
 - Check that a filter compiles and selects what you mean before relying on it (`$` followed by `{` starts a tshark macro: match `jndi:` instead of `${jndi:`; presence-flag fields such as `tcp.options.sack_perm` never equal 1, so test them bare; a filter like `ip.dst != ip.src` matches every frame): an expectation that matches nothing proves nothing (`max: 0` on a misspelt field always passes). Unknown keys fail the check.
 - Check that a dissector and its fields exist before using them: `docker run --rm --network none cyberlab/tools:local tshark -G protocols | grep -i <proto>` (or `-G fields`). Reading the field list touches no trace.
 - When the protocol has no tshark dissector, filter on the transport: `tcp.port == 2208 && tcp.len > 0`, or `tcp.payload contains "<marker>"`.
+- **Fidelity (reimplementation labs).** An expectation written from what the generator sends verifies a wrong reimplementation green: US26 batch 3's FakeTLS lab zero-filled the ServerHello random, session id and key_share that the tool's `server.go` fills with `rand.Read`, and a rule was written on the zeros (montimage-projects/security-rule-generator#91; the trace was rebuilt twice). A lab whose generator reimplements a tool (or emulates part of one, like `metasploit-stage-4x`'s handler) therefore declares `"reimplementation": {"tool", "source", "traces": [...]}` in `expect.json`, and every wire marker those traces claim (a constant byte, a length, a header value, a URI, a "random" field) gets an entry under `"fidelity": {"<trace>": [...]}` with the field, the check, and the source it comes from: `source_url` pinned to a commit (never a branch or a tag) and `source_lines`. `cyberlab verify` fails a reimplementation trace without entries and an entry without a pinned citation, and evaluates each entry with tshark (`scripts/verify.py` lists the checks: `equals`, `length`, `length_min`, `matches_regex`, `not_all_zero`, `not_constant_across_runs`, `present`, `absent`). Write `expected` from the cited source at that commit, never from the generator's output or from memory. A field the source fills at random is checked for randomness, never for a value: `not_all_zero` always, and `not_constant_across_runs` (two runs of the mode, or two values in one trace, differ) only when the source seeds its generator per run. Read how it is seeded first: FakeTLS's client seeds `rand()` with `time(0)`, while its server calls Go's `math/rand` without a seed, so whether two runs differ depends on the Go toolchain; that field gets `not_all_zero` only. A real-tool lab may carry `fidelity` entries too (`msf-live-session`), without the `reimplementation` declaration.
+
+  ```json
+  "reimplementation": {"tool": "raykaryshyn/FakeTLS", "source": "https://github.com/raykaryshyn/FakeTLS/tree/a8895ce19251b648d2e215c9b960f34e03f7be2a", "traces": ["attack.pcap"]},
+  "fidelity": {"attack.pcap": [
+    {"field": "tls.handshake.random", "filter": "tls.handshake.type == 2", "check": "not_all_zero",
+     "source_url": "https://github.com/raykaryshyn/FakeTLS/blob/a8895ce19251b648d2e215c9b960f34e03f7be2a/server.go",
+     "source_lines": "59-60", "claim": "ServerHello random: rand.Read(ab)"}]}
+  ```
 
 ## Mechanism
 
@@ -257,21 +267,27 @@ For **baseline then deviation**, state the learning-window length T on each `Tra
 
 Tidy benign traces let a rule look silent in the lab and then false-alarm on real traffic (montimage-projects/security-rule-generator#91: TCP keep-alives on idle web connections, HTTPS retries answered by resets, internet RDP and SMB scanning). The `benign-noise` template holds the noise real networks carry, one mode per scenario, and every attack mission attaches it as its **default benign set**.
 
-- **One shared lab, reused.** The benign scenario library is its own mission: run `cyberlab new <dir> --from benign-noise` once, then `cyberlab run <dir> <mode>` for each of the eight modes. Attack missions reference its traces by path (`<dir>/out/<scenario>.pcap`, with its `.provenance.json` and the lab's `out/verify.json`); they are never copied into the attack lab, which keeps one task per lab. Reuse the lab while its traces still verify; regenerate a trace only when the template changes.
+- **One shared lab, reused.** The benign scenario library is its own mission: run `cyberlab new <dir> --from benign-noise` once, then `cyberlab run <dir> <mode>` for each of its twelve modes. Attack missions reference its traces by path (`<dir>/out/<scenario>.pcap`, with its `.provenance.json` and the lab's `out/verify.json`); they are never copied into the attack lab, which keeps one task per lab. Reuse the lab while its traces still verify; regenerate a trace only when the template changes.
 - **The mission's own benign trace stays.** `benign.pcap` from the attack lab's server is still required and still meets the *Rule thresholds* rule above. The scenario traces are extra benign evidence across protocols.
 - **Attached, by default.** Every scenario not excluded for the rule's attack class (table below) is passed to the consumer as an extra benign trace (`test_rule.sh --benign`), and the rule must raise 0 alerts on it: the point of the library is rules that stay silent on this traffic.
 - **Excluded, reported only.** A scenario whose traffic is the rule's own signal cannot gate it (a port-scan rule must fire on scan noise). Pass an excluded scenario as a reported, non-gating trace (for example `test_rule.sh --extra` where the consumer's script has it) and name it in the hand-off under Uncertainty.
 
-| Scenario | Exclude it for rules on |
-|---|---|
-| `win-keepalive` | HTTP keep-alive or slow-HTTP behaviour (slowloris-style idle connections) |
-| `tls-retry-reset` | reset bursts: port scans (T1046) and RST-based DoS |
-| `browser-cdn-burst` | HTTP floods and connection-rate limits on web servers |
-| `dns` | DNS |
-| `rdp` | RDP |
-| `smb` | SMB |
-| `internet-scan` | port and network scans (T1046) |
-| `tls-retry-reset-nat` | reset bursts: port scans (T1046) and RST-based DoS |
+| Scenario | Exclude it for rules on | Rule classes it stresses |
+|---|---|---|
+| `win-keepalive` | HTTP keep-alive or slow-HTTP behaviour (slowloris-style idle connections) | — |
+| `tls-retry-reset` | reset bursts: port scans (T1046) and RST-based DoS | — |
+| `browser-cdn-burst` | HTTP floods and connection-rate limits on web servers | — |
+| `dns` | DNS | — |
+| `rdp` | RDP | — |
+| `smb` | SMB | — |
+| `internet-scan` | port and network scans (T1046) | — |
+| `tls-retry-reset-nat` | reset bursts: port scans (T1046) and RST-based DoS | — |
+| `dns-cdn` | none: it gates DNS rules too, as the look-alike a DNS heuristic must survive | `dns-heuristic` |
+| `rdp-tls` | RDP rules whose signal is any RDP session | `tls-heuristic` |
+| `tls-nosni` | none | `tls-heuristic` |
+| `http-exe-download` | none | `file-download-policy` |
+
+**Rule-class tags.** The last column names the rule classes a scenario measures a base rate for (issue #77): `dns-heuristic` (answer-shape DNS rules such as fast flux or DGA heuristics), `tls-heuristic` (handshake-shape TLS rules: missing SNI, certificate fields) and `file-download-policy` (rules that flag a file type crossing the wire). A tagged scenario is attached as gating like any other, except to a rule of its own class whose header line reads `Strength: policy` or `Strength: presence-only`: such a rule is meant to alert on that traffic (an executable-download policy rule on an executable download), so the scenario is passed as reported, non-gating, and its alert count is the rule's base rate, named under Uncertainty. A `Strength: heuristic`, `threshold` or `signature` rule of that class must stay silent on it. The four tagged scenarios reproduce false positives US26 batch 3 measured on the evaluation set after every lab gate had passed; their parameters come from public sources (the template's `mechanism.md`), and their replay is post-hoc.
 
 Every scenario default comes from an OS, browser or protocol source cited in the template's `mechanism.md`; none is tuned on the US26/CIC-IDS2018 evaluation captures, and any re-run of the #91 rules over these traces is reported as post-hoc. The template pins its addresses (`198.51.100.160/28` as HOME_NET, the internet sources and the home router's outside address `.180` in `198.51.100.176/28`, the home LAN behind it in `198.51.100.224/28`): a consumer whose rule uses `HOME_NET`/`EXTERNAL_NET` sets `HOME_NET` to `198.51.100.160/28` when replaying them. Run one `benign-noise` lab at a time: its subnet is fixed.
 

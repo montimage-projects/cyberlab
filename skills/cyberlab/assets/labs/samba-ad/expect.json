@@ -1,0 +1,351 @@
+{
+  "traces": {
+    "dcsync.pcap": [
+      {
+        "filter": "dcerpc",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "dcerpc.cn_bind_to_uuid == e3514235-4b06-11d1-ab04-00c04fc2dcd2",
+        "min": 1,
+        "claim": "DRSUAPI (MS-DRSR) interface bind over ncacn_ip_tcp"
+      },
+      {
+        "filter": "drsuapi.opnum == 3",
+        "min": 1,
+        "claim": "IDL_DRSGetNCChanges request (opnum 3): DCSync replication (T1003.006)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "psexec.pcap": [
+      {
+        "filter": "dcerpc.cn_bind_to_uuid == 367abb81-9844-35f1-ad32-98f038001003",
+        "min": 1,
+        "claim": "SVCCTL (MS-SCMR) interface bind over \\\\pipe\\\\svcctl"
+      },
+      {
+        "filter": "svcctl.opnum == 12",
+        "min": 1,
+        "claim": "RCreateServiceW (MS-SCMR opnum 12): remote service creation request (T1569.002); Samba refuses it"
+      },
+      {
+        "filter": "frame contains 50:00:53:00:45:00:58:00:45:00:53:00:56:00:43:00",
+        "min": 1,
+        "claim": "the PSEXESVC service name in UTF-16LE (PsExec marker, T1569.002)"
+      },
+      {
+        "filter": "svcctl.opnum == 15",
+        "min": 1,
+        "claim": "ROpenSCManagerW (MS-SCMR opnum 15): the SCM handle the create needs"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "qwinsta.pcap": [
+      {
+        "filter": "smb2",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "smb2.filename == \"LSM_API_service\"",
+        "min": 1,
+        "claim": "Local Session Manager (TSTS) pipe open: remote session enumeration (T1033)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "trust-discovery.pcap": [
+      {
+        "filter": "ldap",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "frame contains \"trustedDomain\"",
+        "min": 1,
+        "claim": "LDAP search filter (objectClass=trustedDomain) in a cleartext simple bind: domain trust discovery (T1482)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "share-removal.pcap": [
+      {
+        "filter": "smb2.cmd == 3",
+        "min": 1,
+        "claim": "SMB2 TREE_CONNECT to a share"
+      },
+      {
+        "filter": "smb2.cmd == 4",
+        "min": 1,
+        "claim": "SMB2 TREE_DISCONNECT (net use /delete equivalent)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "smb-collection.pcap": [
+      {
+        "filter": "smb2",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "smb2.cmd == 3",
+        "min": 1,
+        "claim": "SMB2 TREE_CONNECT (net use to the \\\\dc\\data share, T1039)"
+      },
+      {
+        "filter": "smb2.cmd == 5",
+        "min": 3,
+        "claim": "several SMB2 CREATE: bulk opening of multiple files of interest (collection, T1039)"
+      },
+      {
+        "filter": "smb2.cmd == 8",
+        "min": 1,
+        "claim": "SMB2 READ of file content (download from the share, T1039)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "smb-collection-benign.pcap": [
+      {
+        "filter": "smb2",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "smb2.cmd == 3",
+        "min": 1,
+        "claim": "SMB2 TREE_CONNECT to the share (normal file access)"
+      },
+      {
+        "filter": "smb2.cmd == 5",
+        "max": 2,
+        "claim": "at most a single-file open, no bulk collection sweep (benign)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "winreg-modify.pcap": [
+      {
+        "filter": "dcerpc",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "dcerpc.cn_bind_to_uuid == 338cd001-2244-31f1-aaaa-900038001003",
+        "min": 1,
+        "claim": "WINREG (MS-RRP) interface bind over \\\\pipe\\\\winreg (remote registry, T1112)"
+      },
+      {
+        "filter": "winreg.opnum == 6",
+        "min": 1,
+        "claim": "BaseRegCreateKey (MS-RRP opnum 6): remote registry key create (T1112)"
+      },
+      {
+        "filter": "winreg.opnum == 22",
+        "min": 1,
+        "claim": "BaseRegSetValue (MS-RRP opnum 22): remote registry value write (Modify Registry, T1112)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "winreg-query.pcap": [
+      {
+        "filter": "dcerpc",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "dcerpc.cn_bind_to_uuid == 338cd001-2244-31f1-aaaa-900038001003",
+        "min": 1,
+        "claim": "WINREG (MS-RRP) interface bind: remote registry read (benign)"
+      },
+      {
+        "filter": "winreg.opnum == 22",
+        "max": 0,
+        "claim": "no BaseRegSetValue (no registry write) in the benign read"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "dcshadow.pcap": [
+      {
+        "filter": "ldap",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "frame contains \"nTDSDSA\"",
+        "min": 1,
+        "claim": "LDAP add of a rogue nTDSDSA object: DCShadow rogue-DC registration (T1207)"
+      },
+      {
+        "filter": "dcerpc.cn_bind_to_uuid == e3514235-4b06-11d1-ab04-00c04fc2dcd2",
+        "min": 1,
+        "claim": "DRSUAPI (MS-DRSR) bind for the replication push (T1207)"
+      },
+      {
+        "filter": "drsuapi.opnum == 5",
+        "min": 1,
+        "claim": "IDL_DRSReplicaAdd (MS-DRSR opnum 5): DCShadow replication-push request (T1207)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "gpo-discovery.pcap": [
+      {
+        "filter": "ldap",
+        "min": 1,
+        "endpoints": 2
+      },
+      {
+        "filter": "frame contains \"groupPolicyContainer\"",
+        "min": 1,
+        "claim": "LDAP search filter (objectClass=groupPolicyContainer): Group Policy discovery (T1615)"
+      },
+      {
+        "filter": "smb2",
+        "min": 1,
+        "claim": "SMB2 read of the SYSVOL GPO template (gpt.ini)"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ],
+    "benign.pcap": [
+      {
+        "filter": "kerberos",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "Kerberos AS/TGS logon"
+      },
+      {
+        "filter": "smb2",
+        "min": 1,
+        "endpoints": 2,
+        "claim": "normal SMB share access"
+      },
+      {
+        "filter": "ldap",
+        "min": 1,
+        "claim": "LDAP user lookup"
+      },
+      {
+        "filter": "frame contains \"groupPolicyContainer\"",
+        "max": 0,
+        "claim": "no Group Policy discovery filter in benign traffic"
+      },
+      {
+        "filter": "dcerpc.cn_bind_to_uuid == 338cd001-2244-31f1-aaaa-900038001003",
+        "max": 0,
+        "claim": "no WINREG remote registry in benign traffic"
+      },
+      {
+        "filter": "drsuapi.opnum == 5",
+        "max": 0,
+        "claim": "no DCShadow replication push in benign traffic"
+      },
+      {
+        "filter": "svcctl.opnum == 12",
+        "max": 0,
+        "claim": "no remote service creation in benign traffic"
+      },
+      {
+        "filter": "ip.src && !(ip.src == 203.0.113.96/27)",
+        "max": 0,
+        "claim": "no source address outside the lab /27 appears"
+      }
+    ]
+  },
+  "reimplementation": {
+    "tool": "DCShadow (mimikatz lsadump::dcshadow, Windows-only) and the reg.exe remote-registry write, reproduced with small impacket-0.12.0 clients (drsuapi_dcshadow.py, winreg_modify.py) that drive impacket as a library; impacket supplies the DRSUAPI/MS-RRP UUIDs and opnum structures (no impacket source is vendored)",
+    "source": "https://github.com/fortra/impacket/tree/db53482dc864fec69156898d52c1b595a777ca9a",
+    "traces": [
+      "dcshadow.pcap",
+      "winreg-modify.pcap"
+    ]
+  },
+  "fidelity": {
+    "dcshadow.pcap": [
+      {
+        "check": "present",
+        "filter": "frame contains \"nTDSDSA\"",
+        "source_url": "https://github.com/gentilkiwi/mimikatz/blob/893aecdeceb448646dab68439e9e58238c777f6b/mimikatz/modules/lsadump/kuhl_m_lsadump_dc.c",
+        "source_lines": "2507",
+        "claim": "DCShadow registers the rogue DC as an nTDSDSA object (mimikatz szObjectClassOid = szOID_ANSI_nTDSDSA)"
+      },
+      {
+        "check": "present",
+        "filter": "dcerpc.cn_bind_to_uuid == e3514235-4b06-11d1-ab04-00c04fc2dcd2",
+        "source_url": "https://github.com/fortra/impacket/blob/db53482dc864fec69156898d52c1b595a777ca9a/impacket/dcerpc/v5/drsuapi.py",
+        "source_lines": "54",
+        "claim": "DRSUAPI interface UUID E3514235-4B06-11D1-AB04-00C04FC2DCD2 (impacket MSRPC_UUID_DRSUAPI)"
+      },
+      {
+        "check": "present",
+        "filter": "drsuapi.opnum == 5",
+        "source_url": "https://github.com/wireshark/wireshark/blob/c719989bf97f85ab3f1334ca8e5d7642545a2860/epan/dissectors/packet-dcerpc-drsuapi.c",
+        "source_lines": "19088",
+        "claim": "DRSUAPI opnum 5 = IDL_DRSReplicaAdd (DsReplicaAdd): the DCShadow replication-push request; impacket 0.12.0 has no DRSReplicaAdd stub, so opnum 5 is sent directly"
+      }
+    ],
+    "winreg-modify.pcap": [
+      {
+        "check": "present",
+        "filter": "dcerpc.cn_bind_to_uuid == 338cd001-2244-31f1-aaaa-900038001003",
+        "source_url": "https://github.com/fortra/impacket/blob/db53482dc864fec69156898d52c1b595a777ca9a/impacket/dcerpc/v5/rrp.py",
+        "source_lines": "37",
+        "claim": "WINREG (MS-RRP) interface UUID 338CD001-2244-31F1-AAAA-900038001003 (impacket MSRPC_UUID_RRP)"
+      },
+      {
+        "check": "present",
+        "filter": "winreg.opnum == 6",
+        "source_url": "https://github.com/fortra/impacket/blob/db53482dc864fec69156898d52c1b595a777ca9a/impacket/dcerpc/v5/rrp.py",
+        "source_lines": "248-250",
+        "claim": "BaseRegCreateKey = MS-RRP opnum 6 (impacket rrp.py BaseRegCreateKey)"
+      },
+      {
+        "check": "present",
+        "filter": "winreg.opnum == 22",
+        "source_url": "https://github.com/fortra/impacket/blob/db53482dc864fec69156898d52c1b595a777ca9a/impacket/dcerpc/v5/rrp.py",
+        "source_lines": "493-495",
+        "claim": "BaseRegSetValue = MS-RRP opnum 22 (impacket rrp.py BaseRegSetValue): the Modify Registry write marker"
+      }
+    ]
+  }
+}
