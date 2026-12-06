@@ -1,0 +1,29 @@
+# summary: tool transfer over FTP (T1105, T1570): an inert .exe fetched from a Metasploit FTP server reimplementation (C2), pushed to and pulled from a real vsftpd 3.0.5 host, vs normal FTP file use; tnftp client
+# Run: cyberlab run <lab> <mode>   modes: ftp-c2-download ftp-lateral-upload ftp-lateral-download ftp-benign
+# From the US26 batch-3 G4 ftp lab (montimage-projects/security-rule-generator#91), trimmed to vsftpd + python3.
+# victim 198.51.100.130 (vsftpd, or the Metasploit auxiliary/server/ftp reimplementation in ftp-c2-download), generator 198.51.100.140 (tnftp).
+name: cyberlab-ftp
+networks:
+  lab:   # internal: no route out; inhibit_ipv4: the host has no address on this bridge
+    driver: bridge
+    internal: true
+    driver_opts: { com.docker.network.bridge.inhibit_ipv4: "true" }
+    ipam: { config: [ { subnet: 198.51.100.128/27 } ] }   # RFC 5737 TEST-NET stand-in range
+services:
+  victim:
+    build: ./server-image
+    environment: [ "MODE=${MODE:-ftp-c2-download}" ]
+    networks: { lab: { ipv4_address: 198.51.100.130 } }
+    healthcheck: { test: ["CMD", "test", "-f", "/tmp/ready"], interval: 1s, retries: 60 }
+  capture:
+    image: ${CYBERLAB_TOOLS:-cyberlab/tools:local}
+    network_mode: "service:victim"
+    command: tcpdump -Z root -i eth0 -B 32768 --immediate-mode -U -w /cap/${PCAP:-ftp-c2-download}.pcap tcp
+    healthcheck: { test: ["CMD", "sh", "-c", "test -s /cap/${PCAP:-ftp-c2-download}.pcap"], interval: 1s, retries: 30 }
+  generator:
+    build: ./client-image
+    networks: { lab: { ipv4_address: 198.51.100.140 } }
+    depends_on:
+      victim: { condition: service_healthy }
+      capture: { condition: service_healthy }
+    command: ["198.51.100.130", "${MODE:-ftp-c2-download}"]

@@ -19,7 +19,8 @@ import trace_doc  # noqa: E402
 import verify  # noqa: E402
 
 TEMPLATES = {"dns": ("dns-fastflux", "dns-benign"), "c2-http": ("faketls", "tls-benign"),
-             "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail")}
+             "smtp-delivery": ("internal-phish", "phish-attachment", "email-enum", "email-bomb", "benign-mail"),
+             "ftp": ("ftp-c2-download", "ftp-lateral-upload", "ftp-lateral-download", "ftp-benign")}
 TEST_NET = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
 
 
@@ -166,6 +167,36 @@ class Batch3Templates(unittest.TestCase):
         # unknown mode fails, never falls back
         p = subprocess.run(["bash", os.path.join(LABS, "http-delivery", "client-image", "run.sh"), "victim", "bogus"],
                            capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("unknown mode", p.stderr)
+
+    def test_ftp_msf_server_fidelity_inert_and_unknown_mode(self):
+        exp = json.loads(read("ftp", "expect.json"))
+        self.assertEqual(exp["reimplementation"]["traces"], ["ftp-c2-download.pcap"])
+        entries = exp["fidelity"]["ftp-c2-download.pcap"]
+        self.assertGreaterEqual(len(entries), 12)
+        for e in entries:
+            self.assertEqual(verify.fidelity_problems(e), [], e)
+            self.assertIn("/metasploit-framework/blob/b461f08ba3814614508938451552cffc33ac3c68/", e["source_url"])
+        # the module reuses one OS-chosen passive port per client; the bundle's fixed range is gone
+        c2 = {(e["filter"], e.get("distinct")): e for e in exp["traces"]["ftp-c2-download.pcap"]}
+        self.assertEqual(c2[("ftp.response.code == 227", "ftp.passive.port")]["max"], 1)
+        srv = read("ftp", "server-image", "msf_ftp_server.py")
+        self.assertIn('s.bind(("0.0.0.0", 0))', srv)
+        self.assertNotIn("30020", srv)
+        self.assertIn('[".", ".."] + os.listdir(pwd)', srv)
+        # the servers execute nothing; the transferred tool is an inert MZ stub made at image build
+        for f in ("msf_ftp_server.py", "mkfiles.py"):
+            text = read("ftp", "server-image", f)
+            for bad in ("subprocess", "os.system", "os.popen", "pty.spawn", "exec("):
+                self.assertNotIn(bad, text)
+        self.assertIn("LAB-INERT-STUB", read("ftp", "server-image", "mkfiles.py"))
+        self.assertFalse(any(f.endswith(".exe") for _d, _s, fs in os.walk(os.path.join(LABS, "ftp")) for f in fs))
+        benign = {e["filter"]: e for e in exp["traces"]["ftp-benign.pcap"]}
+        self.assertEqual(benign['ftp.request.arg contains ".exe"']["max"], 0)
+        # unknown mode fails before sending anything
+        p = subprocess.run(["bash", os.path.join(LABS, "ftp", "client-image", "gen.sh"), "victim", "bogus"],
+                           capture_output=True, text=True, timeout=10)
         self.assertEqual(p.returncode, 2)
         self.assertIn("unknown mode", p.stderr)
 
