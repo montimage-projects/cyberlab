@@ -25,7 +25,7 @@ A user or a calling agent says what the lab is **for**; you build the smallest l
 
 ## Prerequisites
 
-- Docker with Compose v2 (2.24 or later: labs gate services with `profiles:`, `depends_on.required` and `--profile '*'`); nothing else on the host. Validated on macOS arm64 Docker Desktop and Ubuntu 24.04 arm64; Windows has not been run.
+- Docker with Compose v2 (labs gate services with `profiles:`, `depends_on.required` and `--profile '*'`, which need a recent Compose; checked with Compose 5.0.2, the minimum version is not verified); nothing else on the host. Validated on macOS arm64 Docker Desktop and Ubuntu 24.04 arm64; Windows has not been run.
 - The tools image (tcpdump, tshark, Python), built locally by `$S/cyberlab build` from `assets/tools/Dockerfile`, which ships with this skill: its Alpine base is pinned by digest and its packages by version. cyberlab pulls no prebuilt image of its own; the `cyberlab` CLI and every script it runs are in `$S`.
 - Lab credentials: a template's accounts and passwords (e.g. `testuser:testpass` in `ftp-bruteforce`) are throwaway values that exist only inside that lab's victim container on its internal network. They are not secrets; never reuse a real credential in a lab.
 - Context budget: read each reference only at the step that names it; the scripts print one line per check, so their output is safe to read in full.
